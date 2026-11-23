@@ -254,6 +254,15 @@ void mt753x_port_isolation(struct mt753x_switch_priv *priv)
 			mt753x_reg_write(priv, PCR_REG(i),
 					 (0x3f << PORT_MATRIX_S));
 
+		/*
+		 * User ports only talk to the CPU port: learning on them is
+		 * useless and harmful, a CPU frame coming back through a loop
+		 * would move the CPU's MAC address to that user port and
+		 * replies to the CPU would be dropped
+		 */
+		if (i != 6)
+			mt753x_reg_rmw(priv, PSC_REG(i), 0, SA_DIS);
+
 		/* Set port mode to user port */
 		mt753x_reg_write(priv, PVC_REG(i),
 				 (0x8100 << STAG_VPID_S) |

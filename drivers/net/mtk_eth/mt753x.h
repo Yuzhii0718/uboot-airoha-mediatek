@@ -29,6 +29,9 @@ struct mtk_eth_priv;
 #define PORT_MATRIX_S			16
 #define PORT_MATRIX_M			0xff0000
 
+#define PSC_REG(p)			(0x200c + (p) * 0x100)
+#define SA_DIS				BIT(4)
+
 #define PVC_REG(p)			(0x2010 + (p) * 0x100)
 #define STAG_VPID_S			16
 #define STAG_VPID_M			0xffff0000
