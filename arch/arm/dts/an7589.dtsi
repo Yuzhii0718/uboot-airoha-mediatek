@@ -249,8 +249,12 @@
 				interrupt-parent = <&gic>;
 				interrupts = <GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>;
 
+				/* every pin is a GPIO in IOMUX mode 0 */
+				airoha,iomux = <&iomux>;
+
 				gpio-controller;
 				#gpio-cells = <2>;
+				gpio-ranges = <&pinctrl 0 0 74>;
 
 				interrupt-controller;
 				#interrupt-cells = <2>;
