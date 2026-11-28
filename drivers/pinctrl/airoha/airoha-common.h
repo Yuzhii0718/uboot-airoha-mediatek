@@ -91,6 +91,7 @@ struct airoha_pinctrl_gpio_mux {
 };
 
 struct airoha_pinctrl_gpiochip {
+	unsigned int ngpio;
 	/* gpio */
 	const u32 *data;
 	const u32 *dir;
@@ -100,6 +101,8 @@ struct airoha_pinctrl_gpiochip {
 	const u32 *level;
 	const u32 *edge;
 };
+
+extern const struct airoha_pinctrl_gpiochip airoha_gpiochip_64;
 
 struct airoha_pinctrl_confs_info {
 	const struct airoha_pinctrl_conf *confs;
@@ -131,6 +134,7 @@ struct airoha_pinctrl_match_data {
 	const int gpio_offs;
 	const int gpio_pin_cnt;
 	const char *chip_scu_compatible;
+	const struct airoha_pinctrl_gpiochip *gpiochip;
 	const struct pinctrl_pin_desc *pins;
 	const unsigned int num_pins;
 	const struct pingroup *grps;

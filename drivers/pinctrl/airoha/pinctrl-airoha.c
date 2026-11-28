@@ -85,7 +85,8 @@ static const u32 irq_edge_regs[] = {
 	REG_GPIO_INT_EDGE3
 };
 
-static const struct airoha_pinctrl_gpiochip airoha_gpiochip = {
+const struct airoha_pinctrl_gpiochip airoha_gpiochip_64 = {
+	.ngpio = AIROHA_NUM_PINS,
 	.data = gpio_data_regs,
 	.dir = gpio_dir_regs,
 	.out = gpio_out_regs,
@@ -629,7 +630,7 @@ static int airoha_pinctrl_gpio_probe(struct udevice *dev)
 
 	uc_priv = dev_get_uclass_priv(dev);
 	uc_priv->bank_name = "airoha";
-	uc_priv->gpio_count = pinctrl->data->gpio_pin_cnt;
+	uc_priv->gpio_count = pinctrl->gpiochip.ngpio;
 
 	return 0;
 }
@@ -968,7 +969,7 @@ int airoha_pinctrl_probe(struct udevice *dev)
 	if (IS_ERR(pinctrl->chip_scu))
 		return PTR_ERR(pinctrl->chip_scu);
 
-	pinctrl->gpiochip = airoha_gpiochip;
+	pinctrl->gpiochip = *pinctrl->data->gpiochip;
 
 	return 0;
 }

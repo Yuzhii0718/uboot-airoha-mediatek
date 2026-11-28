@@ -1435,6 +1435,7 @@ static const struct airoha_pinctrl_match_data pinctrl_match_data = {
 	.gpio_offs = 13,
 	.gpio_pin_cnt = 50,
 	.chip_scu_compatible = "airoha,en7581-chip-scu",
+	.gpiochip = &airoha_gpiochip_64,
 	.pins = pinctrl_pins,
 	.num_pins = ARRAY_SIZE(pinctrl_pins),
 	.grps = pinctrl_groups,
