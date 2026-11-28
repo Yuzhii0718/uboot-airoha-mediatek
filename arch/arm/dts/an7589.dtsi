@@ -240,7 +240,8 @@
 		 * this node's regmap.
 		 */
 		system-controller@1fbf0200 {
-			compatible = "syscon", "simple-mfd";
+			compatible = "airoha,an7589-gpio-sysctl", "syscon",
+				     "simple-mfd";
 			reg = <0x0 0x1fbf0200 0x0 0xc0>;
 
 			pinctrl: pinctrl {
