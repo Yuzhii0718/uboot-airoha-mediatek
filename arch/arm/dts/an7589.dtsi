@@ -225,10 +225,19 @@
 		};
 
 		/*
-		 * GPIO control block.  The AN7589 pin multiplexing registers
-		 * live in a separate region (0x1fa30000) that is not described
-		 * here: pinctrl-an7589.c intentionally carries no pinmux tables
-		 * yet, so only the GPIO interface below is functional.
+		 * Pin multiplexing block: one 4 bit mode field per pin,
+		 * eight pins per 32 bit register.  The pin controller below
+		 * reaches it through its airoha,iomux phandle.
+		 */
+		iomux: syscon@1fa30000 {
+			compatible = "airoha,an7589-iomux", "syscon";
+			reg = <0x0 0x1fa30000 0x0 0x34>;
+		};
+
+		/*
+		 * GPIO control block: the EN7581 layout with a third bank.
+		 * The pin controller is its child so that the driver can take
+		 * this node's regmap.
 		 */
 		system-controller@1fbf0200 {
 			compatible = "syscon", "simple-mfd";
