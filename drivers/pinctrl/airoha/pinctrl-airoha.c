@@ -992,6 +992,22 @@ const struct pinctrl_ops airoha_pinctrl_ops = {
 	.get_pin_muxing		= airoha_get_pin_muxing,
 };
 
+static struct regmap *
+airoha_pinctrl_chip_scu(struct udevice *dev,
+			const struct airoha_pinctrl_match_data *data)
+{
+	struct regmap *map;
+
+	map = syscon_regmap_lookup_by_phandle(dev, "airoha,chip-scu");
+	if (!IS_ERR_OR_NULL(map))
+		return map;
+
+	if (!data->chip_scu_compatible)
+		return NULL;
+
+	return airoha_get_chip_scu_regmap();
+}
+
 int airoha_pinctrl_probe(struct udevice *dev)
 {
 	struct airoha_pinctrl *pinctrl = dev_get_priv(dev);
@@ -1003,7 +1019,7 @@ int airoha_pinctrl_probe(struct udevice *dev)
 	if (IS_ERR(pinctrl->regmap))
 		return PTR_ERR(pinctrl->regmap);
 
-	pinctrl->chip_scu = airoha_get_chip_scu_regmap();
+	pinctrl->chip_scu = airoha_pinctrl_chip_scu(dev, pinctrl->data);
 	if (IS_ERR(pinctrl->chip_scu))
 		return PTR_ERR(pinctrl->chip_scu);
 
