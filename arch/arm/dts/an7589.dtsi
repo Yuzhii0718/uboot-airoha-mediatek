@@ -2,9 +2,9 @@
 /*
  * Airoha AN7589 (a.k.a. AN9550 / AN9520) SoC
  *
- * Note that separate register regions for the pin multiplexing
- * block (0x1fa30000) and for the UART4/HSUART instances; the
- * pinmux region is not described here, see pinctrl-an7589.c.
+ * The pin multiplexing block sits in its own register region
+ * (0x1fa30000) and the UART4/HSUART instances live outside the
+ * 0x1fbf_xxxx range; both are described below.
  */
 
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -242,7 +242,8 @@
 		system-controller@1fbf0200 {
 			compatible = "airoha,an7589-gpio-sysctl", "syscon",
 				     "simple-mfd";
-			reg = <0x0 0x1fbf0200 0x0 0xc0>;
+			/* covers the third bank, up to REG_GPIO_INT_LEVEL4 (0xd4) */
+			reg = <0x0 0x1fbf0200 0x0 0x100>;
 
 			pinctrl: pinctrl {
 				compatible = "airoha,an7589-pinctrl";

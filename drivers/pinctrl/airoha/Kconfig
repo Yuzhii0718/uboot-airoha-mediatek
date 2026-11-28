@@ -51,10 +51,9 @@ config PINCTRL_AIROHA_AN7589
 	depends on TARGET_AN7589
 	select PINCTRL_AIROHA
 	help
-	  Enable the AN7589 GPIO controller.
+	  Enable the AN7589 pin controller and its GPIO controller, 74 pins
+	  in three banks.
 
-	  The AN7589 pin multiplexing ("IOMUX") register description is not
-	  available yet, so this driver provides GPIO (and the pinconf
-	  plumbing) only and registers no pinmux group or function.  Pin
-	  multiplexing has to be set up by the boot chain until the vendor
-	  pin map is ported.
+	  Pin functions are selected through the IOMUX block: one 4 bit mode
+	  field per pin, mode 0 being GPIO.  No pin configuration (pull,
+	  drive strength) is described for this SoC yet.
