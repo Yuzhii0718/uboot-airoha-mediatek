@@ -6,8 +6,11 @@
 /*
  * based on dts/upstream/include/dt-bindings/clock/en7523-clk.h
  *
- * The AN7589 clock IDs are not (yet) part of the upstream binding;  and
- * are appended here so the U-Boot device trees can reference them.
+ * Upstream has the AN7589 clock IDs in this binding since the series
+ * "clk: en7523: add support for Airoha AN7589" (patchwork series
+ * 1213041). This local copy shadows the vendored snapshot in
+ * dts/upstream/ and can be removed as soon as that snapshot is
+ * resynced; the values below are the upstream ones.
  */
 
 #define EN7523_CLK_GSW		0
@@ -24,21 +27,13 @@
 #define AN7583_CLK_MDIO0	9
 #define AN7583_CLK_MDIO1	10
 
-/* AN7589 */
-#define AN7589_CLK_SOE			11
-#define AN7589_CLK_TODGEN		12
-#define AN7589_CLK_EFUSE		13
-#define AN7589_CLK_TINY_NPU		14
-#define AN7589_CLK_ECC			15
-#define AN7589_CLK_PM_UPS		16
-#define AN7589_CLK_DQ_UPS		17
-#define AN7589_CLK_TM_UPS		18
-#define AN7589_CLK_ACP			19
-#define AN7589_CLK_MDIO2		20
-
-#define AN7589_CLK_TOP_CB_M_D2		21
-#define AN7589_CLK_TOP_SPI2_SEL		22
-#define AN7589_CLK_INFRA_104M_SPI2	23
-#define AN7589_CLK_INFRA_66M_SPI2_HCK	24
+#define AN7589_CLK_EFUSE	11
+#define AN7589_CLK_TINY_NPU	12
+#define AN7589_CLK_ECC		13
+#define AN7589_CLK_PM_UPS	14
+#define AN7589_CLK_DQ_UPS	15
+#define AN7589_CLK_TM_UPS	16
+#define AN7589_CLK_ACP		17
+#define AN7589_CLK_MDIO2	18
 
 #endif /* _DT_BINDINGS_CLOCK_AIROHA_EN7523_H_ */

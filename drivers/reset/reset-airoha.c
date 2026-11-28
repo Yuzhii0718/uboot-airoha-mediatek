@@ -23,7 +23,6 @@
 #define REG_RESET_CONTROL2		0x830
 #define REG_RESET_CONTROL1		0x834
 #define REG_RESET_CONTROL3		0x838
-#define REG_RESET_CONTROL4		0x83c
 
 struct airoha_reset_priv {
 	const u16 *bank_ofs;
@@ -39,13 +38,12 @@ static const u16 en7581_rst_ofs[] = {
 
 /*
  * AN7589 keeps the EN7581/AN7583 reset banks at the very same offsets and
- * appends two more.
+ * appends a third one.
  */
 static const u16 an7589_rst_ofs[] = {
 	REG_RESET_CONTROL2,
 	REG_RESET_CONTROL1,
 	REG_RESET_CONTROL3,
-	REG_RESET_CONTROL4,
 };
 
 static const u16 en7523_rst_map[] = {
@@ -208,9 +206,11 @@ static const u16 an7583_rst_map[] = {
 };
 
 /*
- * AN7589.  The bit layout of RST_CTRL2 / RST_CTRL1 is identical to AN7583
- * AN7589 only adds RST_CTRL2 bit 10 (I2S, not present on AN7583) and bit
- * 27 (PCIE2), plus the whole RST_CTRL3 bank at 0x838.
+ * AN7589.  The bit layout of RST_CTRL2 / RST_CTRL1 is identical to AN7583:
+ * AN7589 only adds RST_CTRL2 bit 10 (I2S, not present on AN7583) plus the
+ * whole RST_CTRL3 bank at 0x838.  There is no PCIe2 reset, the SoC drives
+ * PCIe PERST from the PCIe MAC.  The IDs are numbered densely in bank
+ * order, so the map below spells the bit of every ID out.
  */
 static const u16 an7589_rst_map[] = {
 	/* RST_CTRL2 */
@@ -237,10 +237,9 @@ static const u16 an7589_rst_map[] = {
 	[AN7589_TDMA_RST]		= 24,
 	[AN7589_EMMC_RST]		= 25,
 	[AN7589_SOE_RST]		= 26,
-	[AN7589_PCIE2_RST]		= 27,
 	[AN7589_XFP_MAC_RST]		= 28,
-	[AN7589_MDIO0]			= 30,
-	[AN7589_MDIO1]			= 31,
+	[AN7589_MDIO0_RST]		= 30,
+	[AN7589_MDIO1_RST]		= 31,
 	/* RST_CTRL1 */
 	[AN7589_PCM1_ZSI_ISI_RST]	= RST_NR_PER_BANK + 0,
 	[AN7589_FE_PDMA_RST]		= RST_NR_PER_BANK + 1,
@@ -271,7 +270,7 @@ static const u16 an7589_rst_map[] = {
 	[AN7589_I2C4_RST]		= (RST_NR_PER_BANK * 2) + 1,
 	[AN7589_I2C5_RST]		= (RST_NR_PER_BANK * 2) + 2,
 	[AN7589_OPTL_SYS_RST]		= (RST_NR_PER_BANK * 2) + 3,
-	[AN7589_MDIO2]			= (RST_NR_PER_BANK * 2) + 13,
+	[AN7589_MDIO2_RST]		= (RST_NR_PER_BANK * 2) + 13,
 };
 
 static int airoha_reset_update(struct airoha_reset_priv *priv,

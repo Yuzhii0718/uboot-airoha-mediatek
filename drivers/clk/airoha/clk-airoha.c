@@ -39,7 +39,7 @@
 #define EN7523_MAX_CLKS			8
 #define EN7581_MAX_CLKS			9
 #define EN7583_MAX_CLKS			11
-#define AN7589_MAX_CLKS			25
+#define AN7589_MAX_CLKS			19
 
 struct airoha_clk_desc {
 	int id;
@@ -95,15 +95,10 @@ static const u32 emi7589_base[] = { 400000000, 540672000, 480000000, 600000000,
 				    685000000, 720000000, 800000000, 800000000 };
 static const u32 bus7589_base[] = { 540672000, 600000000, 720000000, 800000000,
 				    850000000, 960000000, 960000000, 960000000 };
-static const u32 sbus_spim7589_base[] = { 100000000, 200000000 };
-static const u32 spim7589_base[] = { 40000000, 180000000, 200000000, 200000000 };
 static const u32 npu7589_base[] = { 540000000, 685000000, 720000000, 800000000,
 				    850000000, 600000000, 960000000, 960000000 };
 static const u32 crypto7589_base[] = { 480000000, 720000000, 960000000, 850000000 };
 static const u32 emmc7589_base[] = { 360000000, 400000000 };
-static const u32 soe7589_base[] = { 425000000, 600000000, 720000000, 800000000,
-				    850000000, 850000000, 850000000, 850000000 };
-static const u32 todgen7589_base[] = { 600000000, 300000000 };
 static const u32 efuse7589_base[] = { 200000000, 100000000 };
 static const u32 tinynpu7589_base[] = { 425000000, 480000000, 540000000, 720000000 };
 static const u32 ecc7589_base[] = { 300000000, 600000000 };
@@ -470,16 +465,16 @@ static const struct airoha_clk_desc an7583_base_clks[EN7583_MAX_CLKS] = {
 
 /*
  * AN7589.  Same SCU clock registers as AN7583 (0x1b4..0x1c8, 0x20c), plus
- * REG_PM_UPS_CLKSRC (0x210) for the PM / UPS / tiny NPU / SPI2 sources.
+ * REG_PM_UPS_CLKSRC (0x210) for the PM / UPS / tiny NPU sources.
+ *
+ * The SoC has no GSW clock, and the PCIe clock has no descriptor here (there
+ * is no PCIe controller driver yet), so there are fewer descriptors than
+ * clock IDs: EN7523_CLK_PCIE (7) stays a hole and the table runs up to
+ * AN7589_CLK_MDIO2 (18).  That is safe in U-Boot because a rate is looked up
+ * by ID (id >= num_clocks is rejected, then descs[id] is used) instead of
+ * walking the descriptor array, which is what upstream patch 3/6 fixes.
  */
 static const struct airoha_clk_desc an7589_base_clks[AN7589_MAX_CLKS] = {
-	[EN7523_CLK_GSW] = {
-		.id = EN7523_CLK_GSW,
-		.name = "gsw",
-
-		.base_reg = REG_GSW_CLK_DIV_SEL,
-		.base_value = 400000000,
-	},
 	[EN7523_CLK_EMI] = {
 		.id = EN7523_CLK_EMI,
 		.name = "emi",
@@ -603,36 +598,6 @@ static const struct airoha_clk_desc an7589_base_clks[AN7589_MAX_CLKS] = {
 		.div_step = 1,
 		.div_offset = 1,
 	},
-	[AN7589_CLK_SOE] = {
-		.id = AN7589_CLK_SOE,
-		.name = "soe",
-
-		.base_reg = REG_CRYPTO_CLKSRC2,
-		.base_bits = 2,
-		.base_shift = 9,
-		.base_values = soe7589_base,
-		.n_base_values = ARRAY_SIZE(soe7589_base),
-
-		.div_bits = 3,
-		.div_shift = 0,
-		.div_step = 1,
-		.div_offset = 1,
-	},
-	[AN7589_CLK_TODGEN] = {
-		.id = AN7589_CLK_TODGEN,
-		.name = "todgen",
-
-		.base_reg = REG_CRYPTO_CLKSRC2,
-		.base_bits = 2,
-		.base_shift = 7,
-		.base_values = todgen7589_base,
-		.n_base_values = ARRAY_SIZE(todgen7589_base),
-
-		.div_bits = 4,
-		.div_shift = 26,
-		.div_step = 1,
-		.div_offset = 1,
-	},
 	[AN7589_CLK_EFUSE] = {
 		.id = AN7589_CLK_EFUSE,
 		.name = "efuse",
@@ -715,43 +680,6 @@ static const struct airoha_clk_desc an7589_base_clks[AN7589_MAX_CLKS] = {
 		.div_shift = 16,
 		.div_step = 1,
 		.div_offset = 1,
-	},
-	[AN7589_CLK_TOP_CB_M_D2] = {
-		.id = AN7589_CLK_TOP_CB_M_D2,
-		.name = "clk_top_cb_m_d2",
-
-		.base_reg = REG_PM_UPS_CLKSRC,
-		.base_value = 200000000,
-	},
-	[AN7589_CLK_TOP_SPI2_SEL] = {
-		.id = AN7589_CLK_TOP_SPI2_SEL,
-		.name = "spi2_sel",
-
-		.base_reg = REG_PM_UPS_CLKSRC,
-		.base_bits = 2,
-		.base_shift = 20,
-		.base_values = spim7589_base,
-		.n_base_values = ARRAY_SIZE(spim7589_base),
-	},
-	[AN7589_CLK_INFRA_104M_SPI2] = {
-		.id = AN7589_CLK_INFRA_104M_SPI2,
-		.name = "spi2",
-
-		.base_reg = REG_PM_UPS_CLKSRC,
-		.base_bits = 2,
-		.base_shift = 20,
-		.base_values = spim7589_base,
-		.n_base_values = ARRAY_SIZE(spim7589_base),
-	},
-	[AN7589_CLK_INFRA_66M_SPI2_HCK] = {
-		.id = AN7589_CLK_INFRA_66M_SPI2_HCK,
-		.name = "spi2_hclk",
-
-		.base_reg = REG_PM_UPS_CLKSRC,
-		.base_bits = 1,
-		.base_shift = 24,
-		.base_values = sbus_spim7589_base,
-		.n_base_values = ARRAY_SIZE(sbus_spim7589_base),
 	},
 };
 
