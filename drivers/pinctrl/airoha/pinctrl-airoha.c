@@ -181,6 +181,35 @@ static int airoha_gpio_set_direction(struct airoha_pinctrl *pinctrl,
 }
 
 /* pinmux callbacks */
+static int airoha_pinmux_set_pin_mode(struct airoha_pinctrl *pinctrl,
+				      unsigned int pin, u8 mode)
+{
+	unsigned int mode_bits = pinctrl->iomux_info->mode_bits;
+	unsigned int modes_per_reg = sizeof(u32) * BITS_PER_BYTE / mode_bits;
+	unsigned int shift = (pin % modes_per_reg) * mode_bits;
+	unsigned int reg = (pin / modes_per_reg) * sizeof(u32);
+
+	return regmap_update_bits(pinctrl->iomux, reg,
+				  GENMASK(mode_bits - 1, 0) << shift,
+				  mode << shift);
+}
+
+static int airoha_pinmux_set_pin_modes(struct airoha_pinctrl *pinctrl,
+				       const struct pingroup *grp,
+				       const u8 *modes)
+{
+	int i, err;
+
+	for (i = 0; i < grp->npins; i++) {
+		err = airoha_pinmux_set_pin_mode(pinctrl, grp->pins[i],
+						 modes[i]);
+		if (err)
+			return err;
+	}
+
+	return 0;
+}
+
 static int airoha_pinmux_set_mux(struct airoha_pinctrl *pinctrl,
 				 unsigned int func_selector,
 				 unsigned int group_selector)
@@ -202,6 +231,15 @@ static int airoha_pinmux_set_mux(struct airoha_pinctrl *pinctrl,
 		group = &func->groups[i];
 		if (strcmp(group->name, grp->name))
 			continue;
+
+		if (group->pin_modes) {
+			int err;
+
+			err = airoha_pinmux_set_pin_modes(pinctrl, grp,
+							  group->pin_modes);
+			if (err)
+				return err;
+		}
 
 		for (j = 0; j < group->regmap_size; j++) {
 			switch (group->regmap[j].mux) {
@@ -968,6 +1006,15 @@ int airoha_pinctrl_probe(struct udevice *dev)
 	pinctrl->chip_scu = airoha_get_chip_scu_regmap();
 	if (IS_ERR(pinctrl->chip_scu))
 		return PTR_ERR(pinctrl->chip_scu);
+
+	if (pinctrl->data->iomux_info) {
+		pinctrl->iomux = syscon_regmap_lookup_by_phandle(dev,
+								 "airoha,iomux");
+		if (IS_ERR(pinctrl->iomux))
+			return PTR_ERR(pinctrl->iomux);
+
+		pinctrl->iomux_info = pinctrl->data->iomux_info;
+	}
 
 	pinctrl->gpiochip = *pinctrl->data->gpiochip;
 

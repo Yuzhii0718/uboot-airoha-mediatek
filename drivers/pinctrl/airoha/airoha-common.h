@@ -45,6 +45,12 @@
 		.group_size = ARRAY_SIZE(table##_func_group),		\
 	}
 
+#define PINCTRL_MODE_FUNC_GROUP(id, table)				\
+	{								\
+		.name = id,						\
+		.pin_modes = table##_modes,				\
+	}
+
 #define PINCTRL_CONF_DESC(p, offset, mask)				\
 	{								\
 		.pin = p,						\
@@ -71,6 +77,7 @@ struct airoha_pinctrl_func_group {
 		u32 val;
 	} regmap[2];
 	int regmap_size;
+	const u8 *pin_modes;
 };
 
 struct airoha_pinctrl_func {
@@ -104,6 +111,10 @@ struct airoha_pinctrl_gpiochip {
 
 extern const struct airoha_pinctrl_gpiochip airoha_gpiochip_64;
 
+struct airoha_pinctrl_iomux {
+	u8 mode_bits;
+};
+
 struct airoha_pinctrl_confs_info {
 	const struct airoha_pinctrl_conf *confs;
 	unsigned int num_confs;
@@ -123,6 +134,8 @@ struct airoha_pinctrl {
 	struct udevice *dev;
 
 	struct regmap *chip_scu;
+	struct regmap *iomux;
+	const struct airoha_pinctrl_iomux *iomux_info;
 	struct regmap *regmap;
 
 	struct airoha_pinctrl_match_data *data;
@@ -134,6 +147,7 @@ struct airoha_pinctrl_match_data {
 	const int gpio_offs;
 	const int gpio_pin_cnt;
 	const char *chip_scu_compatible;
+	const struct airoha_pinctrl_iomux *iomux_info;
 	const struct airoha_pinctrl_gpiochip *gpiochip;
 	const struct pinctrl_pin_desc *pins;
 	const unsigned int num_pins;
