@@ -613,6 +613,18 @@ static int airoha_gpio_request_enable(struct airoha_pinctrl *pinctrl,
 	const struct airoha_pinctrl_match_data *data = pinctrl->data;
 	int i, err;
 
+	/*
+	 * On a SoC with an IOMUX block every pin turns into a GPIO with one
+	 * mode value, write it before the block specific mux bits. Without
+	 * an IOMUX the SoCs keep their explicit gpio functions.
+	 */
+	if (pinctrl->iomux_info) {
+		err = airoha_pinmux_set_pin_mode(pinctrl, gpio,
+						 pinctrl->iomux_info->gpio_mode);
+		if (err)
+			return err;
+	}
+
 	for (i = 0; i < data->num_gpio_muxes; i++) {
 		const struct airoha_pinctrl_gpio_mux *mux = &data->gpio_muxes[i];
 		struct regmap *map;

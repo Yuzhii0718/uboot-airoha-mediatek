@@ -113,6 +113,7 @@ extern const struct airoha_pinctrl_gpiochip airoha_gpiochip_64;
 
 struct airoha_pinctrl_iomux {
 	u8 mode_bits;
+	u8 gpio_mode;
 };
 
 struct airoha_pinctrl_confs_info {
