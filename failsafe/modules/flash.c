@@ -1936,6 +1936,8 @@ void flash_handler(enum httpd_uri_handler_status status,
 		if (ret)
 			goto io_err;
 
+		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "write.completed",
+			     "Raw flash write completed (%zu bytes)", len);
 		json = malloc(128);
 		if (!json)
 			goto oom;
@@ -2071,6 +2073,8 @@ void flash_handler(enum httpd_uri_handler_status status,
 		if (ret)
 			goto io_err;
 
+		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "restore.completed",
+			     "Flash backup restored (%zu bytes)", len);
 		json = malloc(192);
 		if (!json)
 			goto oom;
@@ -2136,6 +2140,9 @@ void flash_handler(enum httpd_uri_handler_status status,
 		if (ret)
 			goto io_err;
 
+		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "erase.completed",
+			     "Flash erase completed (%llu bytes)",
+			     (unsigned long long)len);
 		json = malloc(192);
 		if (!json)
 			goto oom;
@@ -2167,6 +2174,8 @@ oom:
 		"{\"ok\":false,\"error\":\"oom\"}\n");
 	return;
 io_err:
+	failsafe_log(FAILSAFE_LOG_ERROR, "flash", "operation.failed",
+		     "Flash operation failed (code %d)", ret);
 	failsafe_http_reply_json(response, 500,
 		"{\"ok\":false,\"error\":\"io\"}\n");
 	return;

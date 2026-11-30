@@ -354,6 +354,9 @@ void webconsole_exec_handler(enum httpd_uri_handler_status status,
 		cprintln(NORMAL, "%s%s", need_space ? " " : "", cmd);
 	}
 	ret = run_command(cmd, 0);
+	failsafe_log(ret ? FAILSAFE_LOG_WARN : FAILSAFE_LOG_INFO,
+		     "console", "command.completed",
+		     "Web console command completed (return %d)", ret);
 
 	/*
 	 * An abort request is normally consumed by the command's own

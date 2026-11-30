@@ -179,10 +179,14 @@ void env_set_handler(enum httpd_uri_handler_status status,
 	free(value);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "set.failed",
+			     "Environment variable update failed (code %d)", ret);
 		failsafe_http_reply_text(response, 500, "save failed");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "set.completed",
+		     "Environment variable updated");
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
@@ -215,10 +219,14 @@ void env_unset_handler(enum httpd_uri_handler_status status,
 	free(name);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "unset.failed",
+			     "Environment variable removal failed (code %d)", ret);
 		failsafe_http_reply_text(response, 500, "save failed");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "unset.completed",
+		     "Environment variable removed");
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
@@ -240,10 +248,14 @@ void env_reset_handler(enum httpd_uri_handler_status status,
 	ret = env_save();
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "reset.failed",
+			     "Environment reset failed (code %d)", ret);
 		failsafe_http_reply_text(response, 500, "save failed");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "reset.completed",
+		     "Environment reset to defaults");
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
@@ -273,10 +285,14 @@ void env_restore_handler(enum httpd_uri_handler_status status,
 		ret = env_save();
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "restore.failed",
+			     "Environment restore failed (code %d)", ret);
 		failsafe_http_reply_text(response, 500, "restore failed");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "restore.completed",
+		     "Environment restored from upload");
 	failsafe_http_reply_text(response, 200, "ok");
 }
 

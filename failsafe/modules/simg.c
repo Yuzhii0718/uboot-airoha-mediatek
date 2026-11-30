@@ -560,6 +560,8 @@ void simg_write_handler(enum httpd_uri_handler_status status,
 
 	cprintln(NORMAL, "simg: writing %s 0x%llx-0x%llx (%zu bytes)",
 		 mtd->name, start, end, len);
+	failsafe_log(FAILSAFE_LOG_INFO, "simg", "chunk.started",
+		     "ROM image chunk write started (%zu bytes)", len);
 
 	ret = simg_write_range(mtd, start, (const u8 *)data_val->data, len,
 			       &written, &skipped);
@@ -567,11 +569,16 @@ void simg_write_handler(enum httpd_uri_handler_status status,
 	put_mtd_device(mtd);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "simg", "chunk.failed",
+			     "ROM image chunk write failed (code %d)", ret);
 		failsafe_http_reply_json(response, 500,
 					 "{\"ok\":false,\"error\":\"io\"}");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "simg", "chunk.completed",
+		     "ROM image chunk written (%zu bytes, %zu skipped)",
+		     written, skipped);
 	json = malloc(SIMG_JSON_BUF_SZ);
 	if (!json) {
 		failsafe_http_reply_json(response, 500,

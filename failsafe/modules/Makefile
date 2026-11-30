@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 
 obj-y += helpers.o upgrade.o
+obj-$(CONFIG_WEBUI_FAILSAFE_LOG) += logs.o
 obj-$(CONFIG_WEBUI_FAILSAFE_ADVANCED) += sysinfo.o
 obj-$(CONFIG_WEBUI_FAILSAFE_CONSOLE) += console.o
 obj-$(CONFIG_WEBUI_FAILSAFE_ENV) += env.o

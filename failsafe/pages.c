@@ -129,8 +129,8 @@ static void pages_handler(enum httpd_uri_handler_status status,
 	if (status != HTTP_CB_NEW)
 		return;
 
-	/* "{\"pages\":[\"chainloader\",...]}" */
-	size = (int)strlen("{\"pages\":[]}") +
+	/* "{\"pages\":[\"chainloader\",...],\"logs\":false}" */
+	size = (int)strlen("{\"pages\":[],\"logs\":false}") +
 	       (int)ARRAY_SIZE(failsafe_pages) * 20;
 
 	buf = malloc(size);
@@ -148,7 +148,10 @@ static void pages_handler(enum httpd_uri_handler_status status,
 		len = buf_appendf(buf, size, len, "%s\"%s\"",
 				  n++ ? "," : "", failsafe_pages[i].id);
 	}
-	buf_appendf(buf, size, len, "]}");
+	buf_appendf(buf, size, len, "],\"logs\":%s}",
+		    IS_ENABLED(CONFIG_WEBUI_FAILSAFE_LOG) &&
+		    IS_ENABLED(CONFIG_WEBUI_FAILSAFE_UI_BOOTSTRAP) ?
+		    "true" : "false");
 
 	failsafe_http_reply_json_alloc(response, 200, buf, buf);
 }
@@ -174,6 +177,14 @@ void failsafe_register_pages(struct httpd_instance *inst)
 		if (failsafe_pages[i].register_handlers)
 			failsafe_pages[i].register_handlers(inst);
 	}
+
+#if IS_ENABLED(CONFIG_WEBUI_FAILSAFE_LOG)
+	failsafe_log_register_handlers(inst);
+#if IS_ENABLED(CONFIG_WEBUI_FAILSAFE_UI_BOOTSTRAP)
+	httpd_register_uri_handler(inst, "/logs.css", &css_handler, NULL);
+	httpd_register_uri_handler(inst, "/logs_js.js", &js_handler, NULL);
+#endif
+#endif
 
 	httpd_register_uri_handler(inst, "/ui/pages", &pages_handler, NULL);
 }

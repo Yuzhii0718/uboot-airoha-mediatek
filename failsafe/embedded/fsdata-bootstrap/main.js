@@ -1573,14 +1573,27 @@ function applyPageList(pages) {
  */
 async function applyNavVisibility(knownPages) {
     let pages = null;
+    let logsEnabled = false;
 
     try {
         const response = await fetch("/ui/pages", { cache: "no-store" });
         if (response.ok) {
             const data = await response.json();
             if (Array.isArray(data.pages)) pages = data.pages;
+            logsEnabled = data.logs === true;
         }
     } catch { /* fall back to probing */ }
+
+    if (logsEnabled) {
+        try {
+            await loadLogAssets();
+        } catch (error) {
+            console.error("Failed to load failsafe logs:", error);
+        }
+    }
+
+    const logsButton = document.getElementById("logs_toggle");
+    if (logsButton) logsButton.hidden = !logsEnabled;
 
     if (pages) {
         if (!samePages(pages, knownPages)) {
@@ -1600,6 +1613,39 @@ async function applyNavVisibility(knownPages) {
         if (navId && navLink.style.display === "none")
             updateNavVisibility(navId);
     }
+}
+
+function loadLogAssets() {
+    if (APP_STATE.logs) return Promise.resolve();
+    if (APP_STATE.logAssetsPromise) return APP_STATE.logAssetsPromise;
+
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = "/logs.css";
+
+    const script = document.createElement("script");
+    script.src = "/logs_js.js";
+
+    APP_STATE.logAssetsPromise = Promise.all([
+        new Promise((resolve, reject) => {
+            stylesheet.onload = resolve;
+            stylesheet.onerror = () => reject(new Error("Unable to load logs.css"));
+        }),
+        new Promise((resolve, reject) => {
+            script.onload = resolve;
+            script.onerror = () => reject(new Error("Unable to load logs_js.js"));
+        })
+    ]).then(() => {
+        if (!APP_STATE.logs) throw new Error("Log module did not initialize");
+    }).catch((error) => {
+        stylesheet.remove();
+        script.remove();
+        APP_STATE.logAssetsPromise = null;
+        throw error;
+    });
+
+    document.head.append(stylesheet, script);
+    return APP_STATE.logAssetsPromise;
 }
 
 function ensureSidebarAccentFallback() {
