@@ -7,6 +7,7 @@
 
 | SOC | Board |
 | --- | --- |
+| EN7523 | h3c_hl202-du-c |
 | EN7523 | evb |
 | EN7523 | evb-ubi |
 | EN7529 | evb |
