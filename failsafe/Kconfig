@@ -200,6 +200,15 @@ config WEBUI_FAILSAFE_UI_BRUTALISM
 
 endchoice
 
+config WEBUI_FAILSAFE_LOG
+	bool "Enable failsafe operation log"
+	default n
+	help
+	  Enable the shared failsafe operation log backend and HTTP API. The
+	  bounded event buffer records actions and HTML page requests in RAM.
+	  A theme must provide its own UI integration; the Bootstrap theme
+	  currently supports this option.
+
 choice
 	prompt "Embedded Web UI asset compression"
 	default WEBUI_FAILSAFE_COMPRESS_GZIP

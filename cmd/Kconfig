@@ -521,6 +521,13 @@ config CMD_BOOTMENU
 	help
 	  Add an ANSI terminal boot menu command.
 
+config BOOTMENU_VERSION_SUBTITLE
+	bool "Show U-Boot version as the bootmenu subtitle"
+	depends on CMD_BOOTMENU && VERSION_VARIABLE
+	default y
+	help
+	  Display the current U-Boot version as the bootmenu subtitle.
+
 config CMD_ADTIMG
 	bool "adtimg"
 	help

@@ -442,15 +442,20 @@ void upload_handler(enum httpd_uri_handler_status status,
 	}
 
 fail:
-	failsafe_led_set_phase(FAILSAFE_LED_FAIL);
 	response->data = failsafe_upgrade_failure(fail_resp,
 						  sizeof(fail_resp), "fail");
+	failsafe_log(FAILSAFE_LOG_ERROR, "upgrade", "image.reject",
+		     "Uploaded image rejected (code %d)",
+		     failsafe_error_code());
+	failsafe_led_set_phase(FAILSAFE_LED_FAIL);
 	response->size = strlen(response->data);
 	return;
 
 done:
 	/* Nothing to report for this upload (see GET /last-error). */
 	failsafe_error_reset();
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "upgrade", "image.accepted",
+		     "Image accepted (%zu bytes)", fw->size);
 
 	upload_data_id = upload_id;
 	upload_data = fw->data;
@@ -558,12 +563,26 @@ void result_handler(enum httpd_uri_handler_status status,
 		if (upload_data_id == upload_id) {
 			if (fw_type == FW_TYPE_INITRD) {
 				st->ret = 0; /* RAM boot, nothing to flash */
+				failsafe_log(FAILSAFE_LOG_INFO, "upgrade",
+					     "ramboot.ready",
+					     "RAM boot image is ready (%zu bytes)",
+					     upload_size);
 			} else {
 				failsafe_error_reset();
 				failsafe_led_set_phase(FAILSAFE_LED_UPGRADE);
+				failsafe_log(FAILSAFE_LOG_INFO, "upgrade",
+					     "write.started",
+					     "Writing uploaded image (%zu bytes)",
+					     upload_size);
 				st->ret = failsafe_write_image(upload_data,
 							       upload_size,
 							       fw_type);
+				if (st->ret)
+					failsafe_log(FAILSAFE_LOG_ERROR,
+						     "upgrade",
+						     "write.failed",
+						     "Image write failed (code %d)",
+						     st->ret);
 
 				/*
 				 * A write that reported success is still read back
@@ -576,11 +595,22 @@ void result_handler(enum httpd_uri_handler_status status,
 				 * is a no-op when the build or the running device
 				 * has it turned off.
 				 */
-				if (!st->ret)
+				if (!st->ret) {
+					failsafe_log(FAILSAFE_LOG_INFO,
+						     "upgrade",
+						     "verify.started",
+						     "Verifying written image");
 					st->ret = failsafe_verify_image(upload_data,
 									upload_size,
 									fw_type);
+					if (st->ret)
+						failsafe_log(FAILSAFE_LOG_ERROR,
+							     "upgrade",
+							     "verify.failed",
+							     "Read-back verification failed (code %d)",
+							     st->ret);
 				}
+			}
 
 			/* report the outcome with the configured effect */
 			failsafe_led_set_phase(st->ret ? FAILSAFE_LED_FAIL :
@@ -592,8 +622,15 @@ void result_handler(enum httpd_uri_handler_status status,
 
 		if (!st->ret) {
 			failsafe_error_reset();
+			failsafe_log(FAILSAFE_LOG_SUCCESS, "upgrade",
+				     "operation.completed",
+				     "Failsafe operation completed");
 			response->data = "success";
 		} else {
+			failsafe_log(FAILSAFE_LOG_ERROR, "upgrade",
+				     "operation.failed",
+				     "Failsafe operation failed (code %d)",
+				     st->ret);
 			response->data = failsafe_upgrade_failure(err_body,
 				sizeof(err_body), "failed");
 		}

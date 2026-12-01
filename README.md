@@ -21,13 +21,13 @@ To enter recovery mode, use the WPS/Mesh button or the BreedEnter/UbootEnter too
 - Prepare for ARM
 
 ```bash
-sudo apt install python3 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi build-essential flex bison libssl-dev device-tree-compiler qemu-user-static lzma lzma-dev unzip xz-utils nodejs npm
+sudo apt install python3 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi build-essential flex bison libssl-dev device-tree-compiler lzma unzip xz-utils nodejs npm
 ```
 
 - Prepare for MIPS
 
 ```bash
-sudo apt install python3 gcc-mips-linux-gnu gcc-mipsel-linux-gnu build-essential flex bison libssl-dev device-tree-compiler qemu-user-static nodejs npm
+sudo apt install python3 gcc-mips-linux-gnu gcc-mipsel-linux-gnu build-essential flex bison libssl-dev device-tree-compiler nodejs npm
 ```
 
 - Clone the repository

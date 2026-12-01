@@ -96,6 +96,10 @@ obj-y += style.o
 FILE_style.o := .min/style.css$(WEBUI_FAILSAFE_ZSUF)
 FSPATH_style.o := style.css
 
+obj-$(CONFIG_WEBUI_FAILSAFE_LOG) += logs.o
+FILE_logs.o := .min/logs.css$(WEBUI_FAILSAFE_ZSUF)
+FSPATH_logs.o := logs.css
+
 obj-$(CONFIG_WEBUI_FAILSAFE_CONSOLE) += console_js.o
 FILE_console_js.o := .min/console_js.js$(WEBUI_FAILSAFE_ZSUF)
 FSPATH_console_js.o := console_js.js
@@ -115,6 +119,10 @@ FSPATH_i18n.o := i18n.js
 obj-y += main.o
 FILE_main.o := .min/main.js$(WEBUI_FAILSAFE_ZSUF)
 FSPATH_main.o := main.js
+
+obj-$(CONFIG_WEBUI_FAILSAFE_LOG) += logs_js.o
+FILE_logs_js.o := .min/logs_js.js$(WEBUI_FAILSAFE_ZSUF)
+FSPATH_logs_js.o := logs_js.js
 
 obj-$(CONFIG_WEBUI_FAILSAFE_ENV) += settings_js.o
 FILE_settings_js.o := .min/settings_js.js$(WEBUI_FAILSAFE_ZSUF)
@@ -153,6 +161,7 @@ WEBUI_FAILSAFE_I18N_LANGS := $(strip \
 # Keys an embedded asset still references are kept anyway (see the filter
 # script), so this only has to name the namespaces, not individual keys.
 WEBUI_FAILSAFE_I18N_DROP_NS := $(strip \
+	$(if $(CONFIG_WEBUI_FAILSAFE_LOG),,logs) \
 	$(if $(CONFIG_WEBUI_FAILSAFE_CONSOLE),,console) \
 	$(if $(CONFIG_WEBUI_FAILSAFE_ENV),,env settings) \
 	$(if $(CONFIG_WEBUI_FAILSAFE_UBI),,ubi) \

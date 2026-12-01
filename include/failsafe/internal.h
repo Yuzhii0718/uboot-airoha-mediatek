@@ -57,6 +57,23 @@ int failsafe_write_image(const void *data, size_t size,
  */
 int failsafe_verify_image(const void *data, size_t size, failsafe_fw_t fw);
 
+#ifdef CONFIG_WEBUI_FAILSAFE_LOG
+enum failsafe_log_level {
+	FAILSAFE_LOG_DEBUG,
+	FAILSAFE_LOG_INFO,
+	FAILSAFE_LOG_WARN,
+	FAILSAFE_LOG_ERROR,
+	FAILSAFE_LOG_SUCCESS,
+};
+
+void failsafe_log(enum failsafe_log_level level, const char *component,
+		  const char *event, const char *fmt, ...)
+	__attribute__((format(printf, 4, 5)));
+void failsafe_log_register_handlers(struct httpd_instance *inst);
+#else
+#define failsafe_log(...) do { } while (0)
+#endif
+
 /*
  * Uploaded image staged by failsafe/modules/upgrade.c, consumed by the
  * board RAM-boot hook (boot_from_mem).
@@ -160,6 +177,9 @@ void failsafe_register_pages(struct httpd_instance *inst);
 /* ------------------------------------------------------------------ */
 
 /* ---- core handlers (core.c) ---- */
+void css_handler(enum httpd_uri_handler_status status,
+	struct httpd_request *request,
+	struct httpd_response *response);
 void js_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
 	struct httpd_response *response);

@@ -8,10 +8,11 @@ name: Batch Build and Release
 #   arm   -> airoha  + mediatek      (32/64-bit ARM)
 #   mips  -> econet  + mtmips        (MIPS big-endian / ramips)
 #
-#   airoha    -> airoha.sh    ARM, BL1/BL2/BL31 either from atf-airoha (when
-#                             airoha_atf_ref is given) or from the checked-in
-#                             blobs (empty ref, the default); FIP/BROM images
-#                             packed in-tree
+#   airoha    -> airoha.sh    ARM, BL1/BL2/BL31 either from atf-airoha
+#                             (airoha_blobs=source, the default; revision from
+#                             the AIROHA_ATF_REF repo variable) or from the
+#                             checked-in blobs (airoha_blobs=prebuilt);
+#                             FIP/BROM images packed in-tree
 #   econet    -> econet.sh    MIPS, needs airoha_mips_dramc (DRAMC + TCBoot)
 #   mediatek  -> mediatek.sh  Filogic, needs arm-trusted-firmware-mtksoc (BL2/FIP)
 #   mtmips    -> mtmips.sh    ramips, OpenWrt musl toolchain downloaded on demand
@@ -57,11 +58,14 @@ on:
         required: true
         default: mtksoc-20260817
         type: string
-      airoha_atf_ref:
-        description: 'Branch/ref of atf-airoha to build BL1/BL2/BL31 from (airoha only). Leave empty to use the checked-in blobs instead - no ATF tree, no download.'
+      airoha_blobs:
+        description: 'Airoha BL1/BL2/BL31 source. source builds them from atf-airoha (revision from the AIROHA_ATF_REF repository variable, default atf-v2.10); prebuilt uses the checked-in blobs and skips the ATF tree entirely.'
         required: false
-        default: 'atf-v2.10'
-        type: string
+        default: source
+        type: choice
+        options:
+          - source
+          - prebuilt
       dramc_ref:
         description: 'Branch/ref of airoha_mips_dramc (econet only)'
         required: true
@@ -85,6 +89,15 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+    env:
+      # The single 'airoha_blobs' choice drives everything.  'prebuilt' uses the
+      # checked-in blobs; otherwise 'auto' keeps each defconfig's blob choice,
+      # i.e. the modern boards build BL1/BL2/BL31 from atf-airoha.  The ATF
+      # revision is no longer a dispatch input: it comes from the AIROHA_ATF_REF
+      # repository variable (default atf-v2.10), so changing it needs no edit to
+      # this workflow.  BLOBS is empty on the other platforms, which ignore it.
+      AIROHA_ATF_REF: ${{ vars.AIROHA_ATF_REF || 'atf-v2.10' }}
+      BLOBS: ${{ matrix.platform == 'airoha' && (inputs.airoha_blobs == 'prebuilt' && 'prebuilt' || 'auto') || '' }}
     strategy:
       # Every platform is reported: one failing must not cancel the others, and
       # the release job decides afterwards which images are worth publishing.
@@ -143,6 +156,9 @@ jobs:
           echo "Ref input    = ${{ inputs.branch }}"
           echo "Platform     = ${{ inputs.platform }}"
           echo "This job     = ${{ matrix.platform }}"
+          echo "ATF blob sel = ${{ inputs.airoha_blobs }}"
+          echo "ATF ref      = '${AIROHA_ATF_REF}'"
+          echo "Resolved BLOBS (this job) = '${BLOBS}'"
           # Which encoder builds u-boot.bin.lzma decides the LZMA-Alone header:
           # the SDK (package 'lzma') writes the real uncompressed size, xz
           # writes -1 and BL2 refuses to boot such a FIP.
@@ -182,8 +198,8 @@ jobs:
           ref: ${{ inputs.atf_ref }}
           path: atf-mtksoc
 
-      # 3b2. Airoha ATF tree, needed only when airoha_atf_ref names the revision
-      #      to build BL1/BL2/BL31 from.  The modern (split-FIP) configurations
+      # 3b2. Airoha ATF tree, needed only when airoha_blobs=source (the revision
+      #      comes from AIROHA_ATF_REF).  The modern (split-FIP) configurations
       #      default to CONFIG_AIROHA_BLOBS_SOURCE - AN7581, AN7583 and the -ubi
       #      variants of AN7563/EN7523 - and airoha.sh then wants atf-airoha as a
       #      sibling of this tree; without it those configurations stop in the
@@ -192,10 +208,10 @@ jobs:
       #        [ERROR] To build against the checked-in blobs instead, re-run with
       #                BLOBS=prebuilt.
       #      which is what the batch used to hit once the script defaulted to the
-      #      source layout.  Leaving airoha_atf_ref empty keeps the historical
-      #      behaviour: step 6 then passes BLOBS=prebuilt, a modern defconfig
-      #      falls back to the checked-in open-source blobs, legacy boards keep
-      #      their legacy blobs - no ATF tree, no download - and this checkout is
+      #      source layout.  airoha_blobs=prebuilt keeps the historical
+      #      behaviour: step 6 passes BLOBS=prebuilt, a modern defconfig falls
+      #      back to the checked-in open-source blobs, legacy boards keep their
+      #      legacy blobs - no ATF tree, no download - and this checkout is
       #      skipped.
       #      When it does run it is checked out inside the workspace and moved one
       #      level up for the same reason as 3b: the U-Boot `make clean` sweeps
@@ -205,11 +221,11 @@ jobs:
       #      nothing has to be preinstalled for it beyond the lzma/unzip of
       #      step 1.
       - name: Checkout atf-airoha
-        if: matrix.platform == 'airoha' && inputs.airoha_atf_ref != ''
+        if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt'
         uses: actions/checkout@v4
         with:
           repository: Yuzhii0718/atf-airoha
-          ref: ${{ inputs.airoha_atf_ref }}
+          ref: ${{ env.AIROHA_ATF_REF }}
           path: atf-airoha
 
       # 3c. Early-boot tree, only needed by EcoNet: econet.sh builds the DRAMC
@@ -235,21 +251,21 @@ jobs:
           mv "${GITHUB_WORKSPACE}/atf-airoha" "${GITHUB_WORKSPACE}/../atf-airoha" 2>/dev/null || true
           mv "${GITHUB_WORKSPACE}/airoha_mips_dramc" "${GITHUB_WORKSPACE}/../airoha_mips_dramc" 2>/dev/null || true
 
-      # 3e. Cache the ATF host archives, only when airoha_atf_ref is set (the
-      #     modern boards are then built from source): atf-airoha/build.sh fetches the AArch32 toolchain and
-      #     mbedTLS into dl/ when they are missing (~150 MiB together), and the
-      #     batch builds that tree once per modern configuration.  The archives
-      #     are reused between runs; the extracted toolchain is still unpacked
-      #     once per run, only the download is avoided.  The key carries the ATF
-      #     ref, so switching atf-airoha revisions (or the runner OS) never
-      #     reuses a stale archive.  Same step as the single-board workflow, see
-      #     .github/workflows/airoha.yml.
+      # 3e. Cache the ATF host archives, only when the ATF tree is actually built
+      #     (source blobs plus a ref): atf-airoha/build.sh fetches the AArch32
+      #     toolchain and mbedTLS into dl/ when they are missing (~150 MiB
+      #     together), and the batch builds that tree once per modern
+      #     configuration.  The archives are reused between runs; the extracted
+      #     toolchain is still unpacked once per run, only the download is
+      #     avoided.  The key carries the ATF ref, so switching atf-airoha
+      #     revisions (or the runner OS) never reuses a stale archive.  Same step
+      #     as the single-board workflow, see .github/workflows/airoha.yml.
       - name: Cache the ATF host archives
-        if: matrix.platform == 'airoha' && inputs.airoha_atf_ref != ''
+        if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt'
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../atf-airoha/dl
-          key: atf-airoha-dl-${{ runner.os }}-${{ inputs.airoha_atf_ref }}
+          key: atf-airoha-dl-${{ runner.os }}-${{ env.AIROHA_ATF_REF }}
 
       # 4. Pre-flight: build.sh carries the platform list, so a too-old ref is
       #    reported here instead of failing in the middle of the batch.
@@ -309,11 +325,12 @@ jobs:
                  "@ ${{ inputs.dramc_ref }} ($(git -C "${GITHUB_WORKSPACE}/../airoha_mips_dramc" rev-parse HEAD | cut -c1-7))" >> "${INFO}"
           fi
           if [ "${{ matrix.platform }}" = "airoha" ]; then
-            # The ATF tree only exists when a ref was given.
-            if [ -n "${{ inputs.airoha_atf_ref }}" ]; then
+            # BLOBS is the job-level value consumed by build.sh, so build-info
+            # records the same decision the build actually makes.
+            if [ "${BLOBS}" != "prebuilt" ]; then
               echo "Blobs          : source" >> "${INFO}"
               echo "ATF-Airoha     : Yuzhii0718/atf-airoha" \
-                   "@ ${{ inputs.airoha_atf_ref }} ($(git -C "${GITHUB_WORKSPACE}/../atf-airoha" rev-parse HEAD | cut -c1-7))" >> "${INFO}"
+                   "@ ${AIROHA_ATF_REF} ($(git -C "${GITHUB_WORKSPACE}/../atf-airoha" rev-parse HEAD | cut -c1-7))" >> "${INFO}"
             else
               echo "Blobs          : prebuilt" >> "${INFO}"
             fi
@@ -332,15 +349,12 @@ jobs:
           # Passed through by build.sh to the platform scripts:
           AUTO_DL: '1'                                    # download missing toolchains (mtmips/econet)
           STAGE: 'all'                                    # full flashable images, not just u-boot.bin
-          # airoha only: an empty airoha_atf_ref means "use the checked-in
-          # blobs" (BLOBS=prebuilt: modern boards fall back to opensource/,
-          # legacy boards keep legacy/ - which directory applies is decided by
-          # the build type, not by this workflow), while a ref means "build them
-          # from that atf-airoha revision" (BLOBS=auto keeps each defconfig,
-          # i.e. the source layout of the modern boards and the legacy blobs of
-          # the legacy ones).  Empty for the other platforms, which do not read
-          # it.
-          BLOBS: ${{ matrix.platform == 'airoha' && (inputs.airoha_atf_ref == '' && 'prebuilt' || 'auto') || '' }}
+          # BLOBS is resolved once at job level (see the job's env:) and inherited
+          # here by build.sh -> airoha.sh.  'prebuilt' uses the checked-in blobs
+          # (modern boards: opensource/, legacy boards: legacy/ - chosen by the
+          # defconfig, not by this workflow); 'auto' keeps each defconfig's blob
+          # choice, i.e. source on the modern boards built from AIROHA_ATF_REF.
+          # Empty for the other platforms, which do not read it.
           MTK_ATF_DIR: ${{ github.workspace }}/../atf-mtksoc
           AIROHA_ATF_DIR: ${{ github.workspace }}/../atf-airoha
           DRAMC_DIR: ${{ github.workspace }}/../airoha_mips_dramc

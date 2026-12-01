@@ -247,9 +247,11 @@ void ubi_attach_handler(enum httpd_uri_handler_status status,
 
 	/* Attach to new partition */
 	ret = ubi_part(mtd_name, NULL);
-	free(mtd_name);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "attach.failed",
+			     "Attach %s failed (code %d)", mtd_name, ret);
+		free(mtd_name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -260,6 +262,9 @@ void ubi_attach_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "attach.completed",
+		     "Attached UBI device %s", mtd_name);
+	free(mtd_name);
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -290,6 +295,8 @@ void ubi_detach_handler(enum httpd_uri_handler_status status,
 	ret = ubi_detach();
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "detach.failed",
+			     "UBI detach failed (code %d)", ret);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -300,6 +307,8 @@ void ubi_detach_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "detach.completed",
+		     "UBI device detached");
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -1297,6 +1306,8 @@ void ubi_rebuild_handler(enum httpd_uri_handler_status status,
 
 	if (!strcmp(op, "abort")) {
 		rebuild_release();
+		failsafe_log(FAILSAFE_LOG_WARN, "ubi", "rebuild.aborted",
+			     "UBI rebuild operation aborted");
 		rebuild_reply(response, 200, "{\"ok\":true}",
 			      "{\"ok\":true,\"aborted\":true}");
 		free(op);
@@ -1324,12 +1335,20 @@ void ubi_rebuild_handler(enum httpd_uri_handler_status status,
 
 		ret = rebuild_read(mtd_name);
 		if (ret) {
+			failsafe_log(FAILSAFE_LOG_ERROR, "ubi",
+				     "rebuild.start_failed",
+				     "Rebuild of %s could not start (code %d)",
+				     mtd_name, ret);
 			rebuild_release();
 			rebuild_reply_fail(response, "reading the volumes",
 					   ret);
 			return;
 		}
 
+		failsafe_log(FAILSAFE_LOG_INFO, "ubi", "rebuild.started",
+			     "Rebuild started on %s (%llu bytes)",
+			     rebuild.mtd_name,
+			     (unsigned long long)rebuild.erase_total);
 		rebuild_reply(response, 200, "{\"ok\":true}",
 			      "{\"ok\":true,\"mtd\":\"%s\",\"total\":%llu,"
 			      "\"erasesize\":%u,\"chunk\":%u,\"fip_bytes\":%zu,"
@@ -1351,6 +1370,9 @@ void ubi_rebuild_handler(enum httpd_uri_handler_status status,
 
 		ret = rebuild_erase();
 		if (ret) {
+			failsafe_log(FAILSAFE_LOG_ERROR, "ubi",
+				     "rebuild.erase_failed",
+				     "UBI rebuild erase failed (code %d)", ret);
 			rebuild_reply_fail(response, "the erase", ret);
 			return;
 		}
@@ -1359,6 +1381,10 @@ void ubi_rebuild_handler(enum httpd_uri_handler_status status,
 		if (rebuild.erase_done >= rebuild.erase_total)
 			rebuild.step = REBUILD_STEP_FORMAT;
 
+		failsafe_log(FAILSAFE_LOG_INFO, "ubi", "rebuild.erase_progress",
+			     "UBI rebuild erase progress: %llu of %llu bytes",
+			     (unsigned long long)rebuild.erase_done,
+			     (unsigned long long)rebuild.erase_total);
 		rebuild_reply(response, 200, "{\"ok\":true}",
 			      "{\"ok\":true,\"done\":%llu,\"total\":%llu,"
 			      "\"bad_blocks\":%u,\"step\":%d,\"progress\":%u}",
@@ -1397,10 +1423,18 @@ void ubi_rebuild_handler(enum httpd_uri_handler_status status,
 
 			ret = steps[i].run();
 			if (ret) {
+				failsafe_log(FAILSAFE_LOG_ERROR, "ubi",
+					     "rebuild.step_failed",
+					     "UBI rebuild step failed: %s (code %d)",
+					     steps[i].what, ret);
 				rebuild_reply_fail(response, steps[i].what, ret);
 				return;
 			}
 
+			failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi",
+				     "rebuild.step_completed",
+				     "UBI rebuild step completed: %s",
+				     steps[i].what);
 			if (i + 1 == ARRAY_SIZE(steps)) {
 				u8 full = rebuild_step_percent[REBUILD_STEP_DONE];
 
@@ -1536,9 +1570,10 @@ void ubi_create_vol_handler(enum httpd_uri_handler_status status,
 
 	/* Create volume */
 	ret = ubi_create_vol(name, size, dynamic, UBI_VOL_NUM_AUTO, skipcheck);
-	free(name);
-
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "volume.create_failed",
+			     "Create volume %s failed (code %d)", name, ret);
+		free(name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -1549,6 +1584,11 @@ void ubi_create_vol_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "volume.created",
+		     "Created %s (%lld bytes, %s, skipcheck %s)",
+		     name, (long long)size, dynamic ? "dynamic" : "static",
+		     skipcheck ? "on" : "off");
+	free(name);
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -1603,9 +1643,10 @@ void ubi_remove_vol_handler(enum httpd_uri_handler_status status,
 
 	/* Remove volume */
 	ret = ubi_remove_vol(name);
-	free(name);
-
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "volume.remove_failed",
+			     "Remove volume %s failed (code %d)", name, ret);
+		free(name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -1616,6 +1657,9 @@ void ubi_remove_vol_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "volume.removed",
+		     "Removed volume %s", name);
+	free(name);
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -1711,10 +1755,13 @@ void ubi_rename_vol_handler(enum httpd_uri_handler_status status,
 	list_add(&rename.list, &list);
 
 	ret = ubi_rename_volumes(ubi, &list);
-	free(old_name);
-	free(new_name);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "volume.rename_failed",
+			     "Rename %s to %s failed (code %d)",
+			     old_name, new_name, ret);
+		free(old_name);
+		free(new_name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -1725,6 +1772,10 @@ void ubi_rename_vol_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "volume.renamed",
+		     "Renamed volume %s to %s", old_name, new_name);
+	free(old_name);
+	free(new_name);
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -1803,6 +1854,8 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 		struct ubi_device *ubi;
 		u64 total;
 		u64 cur;
+		bool terminal_logged;
+		char name[UBI_VOL_NAME_MAX_LEN + 1];
 		void *buf;
 		size_t buf_size;
 		char hdr[512];
@@ -1812,8 +1865,6 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 	char *vol_name = NULL;
 	char filename[128];
 	int ret;
-
-	failsafe_free_session(status, response);
 
 	if (status == HTTP_CB_RESPONDING) {
 		u64 remain;
@@ -1827,6 +1878,11 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 
 		remain = st->total - st->cur;
 		if (!remain) {
+			failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi",
+				     "volume.backup_completed",
+				     "Downloaded volume %s (%llu bytes)",
+				     st->name, (unsigned long long)st->total);
+			st->terminal_logged = true;
 			response->status = HTTP_RESP_NONE;
 			return;
 		}
@@ -1835,6 +1891,12 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 
 		ret = ubi_volume_read(st->vol->name, st->buf, st->cur, to_read);
 		if (ret) {
+			failsafe_log(FAILSAFE_LOG_ERROR, "ubi",
+				     "volume.backup_failed",
+				     "Download volume %s failed at %llu/%llu bytes (code %d)",
+				     st->name, (unsigned long long)st->cur,
+				     (unsigned long long)st->total, ret);
+			st->terminal_logged = true;
 			response->status = HTTP_RESP_NONE;
 			return;
 		}
@@ -1850,9 +1912,17 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 	if (status == HTTP_CB_CLOSED) {
 		st = response->session_data;
 		if (st) {
+			if (!st->terminal_logged)
+				failsafe_log(FAILSAFE_LOG_WARN, "ubi",
+					     "volume.backup_interrupted",
+					     "Download volume %s stopped at %llu/%llu bytes",
+					     st->name,
+					     (unsigned long long)st->cur,
+					     (unsigned long long)st->total);
 			free(st->buf);
 			free(st);
 		}
+		response->session_data = NULL;
 		return;
 	}
 
@@ -1923,6 +1993,7 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 	st->ubi = ubi;
 	st->total = (u64)vol->used_bytes;
 	st->cur = 0;
+	strlcpy(st->name, vol_name, sizeof(st->name));
 
 	/* Generate filename */
 	{
@@ -1945,6 +2016,9 @@ void ubi_backup_handler(enum httpd_uri_handler_status status,
 	}
 
 	free(vol_name);
+	failsafe_log(FAILSAFE_LOG_INFO, "ubi", "volume.backup_started",
+		     "Download volume %s (%llu bytes)",
+		     st->name, (unsigned long long)st->total);
 
 	/* Build HTTP header */
 	st->hdr_len = snprintf(st->hdr, sizeof(st->hdr),
@@ -2013,6 +2087,9 @@ void ubi_check_vol_handler(enum httpd_uri_handler_status status,
 
 	/* Check volume existence */
 	struct ubi_volume *vol = ubi_find_volume(name);
+	failsafe_log(vol ? FAILSAFE_LOG_INFO : FAILSAFE_LOG_WARN, "ubi",
+		     "volume.checked", "Checked volume %s: %s", name,
+		     vol ? "exists" : "not found");
 	free(name);
 
 	json_out = malloc(64);
@@ -2140,9 +2217,11 @@ void ubi_write_vol_handler(enum httpd_uri_handler_status status,
 		ret = ubi_volume_write(vol_name, data_val->data,
 			0, data_val->size);
 	}
-	free(vol_name);
-
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "volume.write_failed",
+			     "Write volume %s at %lld (%zu bytes) failed (code %d)",
+			     vol_name, (long long)offset, data_val->size, ret);
+		free(vol_name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -2153,6 +2232,10 @@ void ubi_write_vol_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "volume.write_completed",
+		     "Wrote volume %s at %lld (%zu bytes, full size %zu)",
+		     vol_name, (long long)offset, data_val->size, full_size);
+	free(vol_name);
 	json_out = strdup("{\"ok\":true}");
 	failsafe_http_reply_json_alloc(response, 200,
 		json_out ? json_out : "{\"ok\":true}", json_out);
@@ -2236,9 +2319,12 @@ void ubi_skipcheck_handler(enum httpd_uri_handler_status status,
 
 	/* Set/clear skip check flag */
 	ret = ubi_set_skip_check(name, skip_check);
-	free(name);
 
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "ubi", "volume.skipcheck_failed",
+			     "Set skipcheck %s for %s failed (code %d)",
+			     skip_check ? "on" : "off", name, ret);
+		free(name);
 		json_out = malloc(128);
 		if (json_out)
 			snprintf(json_out, 128,
@@ -2249,6 +2335,10 @@ void ubi_skipcheck_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "ubi", "volume.skipcheck_updated",
+		     "Set skipcheck %s for volume %s",
+		     skip_check ? "on" : "off", name);
+	free(name);
 	json_out = malloc(96);
 	if (json_out)
 		snprintf(json_out, 96, "{\"ok\":true,\"skip_check\":%s}",

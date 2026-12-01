@@ -189,16 +189,15 @@ static void index_handler(enum httpd_uri_handler_status status,
 	}
 }
 
-static void style_handler(enum httpd_uri_handler_status status,
-			  struct httpd_request *request,
-			  struct httpd_response *response)
+void css_handler(enum httpd_uri_handler_status status,
+		 struct httpd_request *request,
+		 struct httpd_response *response)
 {
-	if (status == HTTP_CB_NEW) {
-		if (failsafe_output_file(response, "style.css", "text/css")) {
-			not_found_handler(status, request, response);
-			return;
-		}
-	}
+	if (status != HTTP_CB_NEW)
+		return;
+
+	if (failsafe_output_file(response, request->urih->uri + 1, "text/css"))
+		not_found_handler(status, request, response);
 }
 
 /*
@@ -227,8 +226,13 @@ void html_handler(enum httpd_uri_handler_status status,
 	if (status != HTTP_CB_NEW)
 		return;
 
-	if (failsafe_output_file(response, request->urih->uri + 1, "text/html"))
+	if (failsafe_output_file(response, request->urih->uri + 1, "text/html")) {
 		not_found_handler(status, request, response);
+		return;
+	}
+
+	failsafe_log(FAILSAFE_LOG_INFO, "httpd", "html.loaded",
+		     "Served HTML resource %s", request->urih->uri);
 }
 
 /* ------------------------------------------------------------------ */
@@ -261,7 +265,7 @@ int start_web_failsafe(void)
 	httpd_register_uri_handler(inst, "/", &index_handler, NULL);
 	httpd_register_uri_handler(inst, "/cgi-bin/luci", &index_handler, NULL);
 	httpd_register_uri_handler(inst, "/cgi-bin/luci/", &index_handler, NULL);
-	httpd_register_uri_handler(inst, "/style.css", &style_handler, NULL);
+	httpd_register_uri_handler(inst, "/style.css", &css_handler, NULL);
 #ifdef CONFIG_WEBUI_FAILSAFE_I18N
 	httpd_register_uri_handler(inst, "/i18n.js", &js_handler, NULL);
 #endif

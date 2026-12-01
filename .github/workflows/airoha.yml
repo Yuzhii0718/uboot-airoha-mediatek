@@ -2,11 +2,11 @@ name: Airoha Build and Release
 
 # The Airoha boot chain is split over two trees: this repository builds U-Boot
 # and packs the FIP images, while BL1/BL2/BL31 are either built from atf-airoha
-# (checked out as a sibling of the workspace when atf_ref is given) or taken
-# from the blob directories checked into tools/build_airoha (atf_ref empty, the
-# default).  airoha.sh drives both: with a ref it stages the bootloader
-# artifacts under tools/build_airoha/source/ before tools/build_airoha packs
-# preloader.bin / bl31-uboot.fip.
+# (airoha_blobs=source, the default; revision from the AIROHA_ATF_REF repository
+# variable) or taken from the blob directories checked into tools/build_airoha
+# (airoha_blobs=prebuilt).  airoha.sh drives both: with source it stages the
+# bootloader artifacts under tools/build_airoha/source/ before tools/build_airoha
+# packs preloader.bin / bl31-uboot.fip.
 
 on:
   workflow_dispatch:
@@ -18,11 +18,14 @@ on:
         type: choice
         options:
           - v2026.10
-      atf_ref:
-        description: 'Branch/ref of atf-airoha to build BL1/BL2/BL31 from. Leave empty to use the checked-in blobs instead - no ATF tree, no download.'
+      airoha_blobs:
+        description: 'Airoha BL1/BL2/BL31 source. source builds them from atf-airoha (revision from the AIROHA_ATF_REF repository variable, default atf-v2.10); prebuilt uses the checked-in blobs and skips the ATF tree entirely.'
         required: false
-        default: 'atf-v2.10'
-        type: string
+        default: source
+        type: choice
+        options:
+          - source
+          - prebuilt
       SOC:
         description: 'SOC type (e.g., en7523/an7563/an7581/an7583)'
         required: true
@@ -42,6 +45,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write   # required to create releases in this repository
+    env:
+      # The single 'airoha_blobs' choice drives everything.  'prebuilt' uses the
+      # checked-in blobs; otherwise 'auto' keeps each defconfig's blob choice,
+      # i.e. the modern boards build BL1/BL2/BL31 from atf-airoha.  The ATF
+      # revision comes from the AIROHA_ATF_REF repository variable (default
+      # atf-v2.10), so changing it needs no edit to this workflow.
+      AIROHA_ATF_REF: ${{ vars.AIROHA_ATF_REF || 'atf-v2.10' }}
+      BLOBS: ${{ inputs.airoha_blobs == 'prebuilt' && 'prebuilt' || 'auto' }}
     steps:
       # 1. Install necessary dependencies for cross-compilation and building
       #    'lzma' is the legacy LZMA SDK encoder wrapper.  The real encoder is
@@ -58,7 +69,7 @@ jobs:
           sudo apt-get install -y \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             build-essential flex bison libssl-dev \
-            device-tree-compiler python-is-python3 qemu-user-static \
+            device-tree-compiler python-is-python3 \
             lzma unzip xz-utils \
             nodejs npm
 
@@ -69,7 +80,9 @@ jobs:
           echo "Dropdown sha   = ${{ github.sha }}"
           echo "Ref name       = ${{ github.ref_name }}"
           echo "Branch input   = ${{ inputs.branch }}"
-          echo "ATF ref input  = '${{ inputs.atf_ref }}'"
+          echo "ATF blob sel   = ${{ inputs.airoha_blobs }}"
+          echo "ATF ref        = '${AIROHA_ATF_REF}'"
+          echo "Resolved BLOBS = '${BLOBS}'"
 
       # 3. Checkout the repository to access the build scripts and source code.
       #    The `branch` input is required, so the built ref is deterministic.
@@ -92,18 +105,18 @@ jobs:
       #     This is not cosmetic: the U-Boot tree *is* the workspace, and its
       #     `make clean` deletes every '*.[aios]' file found below the tree, so a
       #     nested ATF tree would have its prebuilt DRAM objects wiped.
-      #     Skipped when atf_ref is empty: step 5 then passes BLOBS=prebuilt and
-      #     the checked-in blobs are used, so no ATF tree is needed at all.
+      #     Skipped when airoha_blobs=prebuilt: step 5 then passes BLOBS=prebuilt
+      #     and the checked-in blobs are used, so no ATF tree is needed at all.
       - name: Checkout atf-airoha
-        if: inputs.atf_ref != ''
+        if: env.BLOBS != 'prebuilt'
         uses: actions/checkout@v4
         with:
           repository: Yuzhii0718/atf-airoha
-          ref: ${{ inputs.atf_ref }}
+          ref: ${{ env.AIROHA_ATF_REF }}
           path: atf-airoha
 
       - name: Move the ATF tree next to the U-Boot tree
-        if: inputs.atf_ref != ''
+        if: env.BLOBS != 'prebuilt'
         run: mv "${GITHUB_WORKSPACE}/atf-airoha" "${GITHUB_WORKSPACE}/../atf-airoha"
 
       # 3c. Cache the ATF host archives, only when a ref was given (i.e. the
@@ -113,11 +126,11 @@ jobs:
       #     toolchain is still unpacked once per run; only the download is
       #     avoided.
       - name: Cache the ATF host archives
-        if: inputs.atf_ref != ''
+        if: env.BLOBS != 'prebuilt'
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../atf-airoha/dl
-          key: atf-airoha-dl-${{ runner.os }}-${{ inputs.atf_ref }}
+          key: atf-airoha-dl-${{ runner.os }}-${{ env.AIROHA_ATF_REF }}
 
       # 4. Collect build metadata (U-Boot version, branch, commit hash, build time)
       - name: Generate build info
@@ -147,10 +160,10 @@ jobs:
           BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
           # The ATF tree lives next to the workspace (step 3b) and the bootloader
-          # images are built from it - unless atf_ref is empty, in which case the
-          # blobs checked into tools/build_airoha are used and there is no tree
-          # to inspect.
-          if [ -n "${{ inputs.atf_ref }}" ]; then
+          # images are built from it - unless airoha_blobs=prebuilt, in which case
+          # the blobs checked into tools/build_airoha are used and there is no
+          # tree to inspect.  BLOBS is the resolved value passed to airoha.sh.
+          if [ "${BLOBS}" != "prebuilt" ]; then
             BLOB_SOURCE="source"
             ATF_DIR="$(cd "${GITHUB_WORKSPACE}/../atf-airoha" && pwd)"
             ATF_BRANCH="$(git -C "${ATF_DIR}" rev-parse --abbrev-ref HEAD)"
@@ -198,17 +211,17 @@ jobs:
           echo "BUILD_TIME=${BUILD_TIME}"                 >> "$GITHUB_ENV"
 
       # 5. Execute the build script with the provided SOC and BOARD inputs,
-      #    and capture the full build log into the output directory.  With a ref
-      #    airoha.sh compiles the bootloader from the ATF tree checked out in
-      #    step 3b and stages it under tools/build_airoha/source/ before the FIP
-      #    images are packed; with an empty ref it uses the checked-in blobs
-      #    (BLOBS=prebuilt) and needs no ATF tree at all.
+      #    and capture the full build log into the output directory.  With
+      #    airoha_blobs=source airoha.sh compiles the bootloader from the ATF
+      #    tree checked out in step 3b and stages it under
+      #    tools/build_airoha/source/ before the FIP images are packed; with
+      #    prebuilt it uses the checked-in blobs and needs no ATF tree at all.
+      #    BLOBS is inherited from the job-level env.
       - name: Run build script
         run: |
           set -o pipefail
           chmod +x airoha.sh
           LOG_FILE="output_airoha/build.log"
-          BLOBS=${{ inputs.atf_ref == '' && 'prebuilt' || 'auto' }} \
           ATF_DIR="${GITHUB_WORKSPACE}/../atf-airoha" \
             SOC=${{ inputs.SOC }} BOARD=${{ inputs.BOARD }} ./airoha.sh 2>&1 | tee "${LOG_FILE}"
           cp .config output_airoha/.config

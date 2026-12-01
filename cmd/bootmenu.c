@@ -548,6 +548,8 @@ static enum bootmenu_ret bootmenu_show(int uefi, int delay)
 	struct bootmenu_data *bootmenu;
 	efi_status_t efi_ret = EFI_SUCCESS;
 	char *option, *sep;
+	char subtitle[CONFIG_SYS_PBSIZE];
+	const char *version;
 
 	if (IS_ENABLED(CONFIG_CMD_BOOTEFI_BOOTMGR) && uefi)
 		handle_uefi_bootnext();
@@ -581,7 +583,18 @@ static enum bootmenu_ret bootmenu_show(int uefi, int delay)
 	}
 
 	bootmenu->mtitle = env_get("bootmenu_title");
-	bootmenu->subtitle = env_get("bootmenu_subtitle");
+	if (IS_ENABLED(CONFIG_BOOTMENU_VERSION_SUBTITLE)) {
+		version = env_get("ver");
+		if (version) {
+			snprintf(subtitle, sizeof(subtitle),
+				 "      \033[33m%s\033[0m", version);
+			bootmenu->subtitle = subtitle;
+		} else {
+			bootmenu->subtitle = NULL;
+		}
+	} else {
+		bootmenu->subtitle = env_get("bootmenu_subtitle");
+	}
 	for (iter = bootmenu->first; iter; iter = iter->next) {
 		if (menu_item_add(menu, iter->key, iter) != 1)
 			goto cleanup;

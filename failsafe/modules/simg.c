@@ -416,6 +416,11 @@ void simg_badblocks_handler(enum httpd_uri_handler_status status,
 			int bad = mtd_block_isbad(mtd, (loff_t)(i * erase_sz));
 
 			if (bad < 0) {
+				failsafe_log(FAILSAFE_LOG_ERROR, "simg",
+					     "badblocks.failed",
+					     "Bad-block scan failed on %s at block %llu (code %d)",
+					     mtd->name,
+					     (unsigned long long)i, bad);
 				free(buf);
 				put_mtd_device(mtd);
 				failsafe_http_reply_json(response, 500,
@@ -447,6 +452,9 @@ void simg_badblocks_handler(enum httpd_uri_handler_status status,
 		    "],\"bad_count\":%u,\"truncated\":%s}\n",
 		    bad_count, truncated ? "true" : "false");
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "simg", "badblocks.completed",
+		     "Scanned %s: %llu blocks, %u bad",
+		     mtd->name, (unsigned long long)blocks, bad_count);
 	put_mtd_device(mtd);
 
 	failsafe_http_reply_json_alloc(response, 200, buf, buf);
@@ -564,14 +572,22 @@ void simg_write_handler(enum httpd_uri_handler_status status,
 	ret = simg_write_range(mtd, start, (const u8 *)data_val->data, len,
 			       &written, &skipped);
 
-	put_mtd_device(mtd);
-
 	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "simg", "chunk.failed",
+			     "Write %s 0x%llx-0x%llx failed (code %d)",
+			     mtd->name, (unsigned long long)start,
+			     (unsigned long long)end, ret);
+		put_mtd_device(mtd);
 		failsafe_http_reply_json(response, 500,
 					 "{\"ok\":false,\"error\":\"io\"}");
 		return;
 	}
 
+	failsafe_log(FAILSAFE_LOG_SUCCESS, "simg", "chunk.completed",
+		     "Wrote %s 0x%llx-0x%llx (%zu bytes, %zu skipped)",
+		     mtd->name, (unsigned long long)start,
+		     (unsigned long long)end, written, skipped);
+	put_mtd_device(mtd);
 	json = malloc(SIMG_JSON_BUF_SZ);
 	if (!json) {
 		failsafe_http_reply_json(response, 500,
