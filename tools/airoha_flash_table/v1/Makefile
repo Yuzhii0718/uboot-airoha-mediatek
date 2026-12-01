@@ -1,4 +1,6 @@
 ###############################################################################
+# Flash table generator v1 (legacy hand-written chip table).
+#
 # Builds the flash_table_gen host tool, which serializes the SPI-NAND flash
 # table at build time so BL2 can locate matching flash entries at runtime.
 #

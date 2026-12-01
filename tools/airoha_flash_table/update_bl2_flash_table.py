@@ -16,6 +16,11 @@ stream behind a 0x24-byte optimization header (an7563, an7581, an7583):
   6. Recomputes the trailing CRC32 (without final XOR)
   - --list  prints all entries from the decompressed flash table
 
+Two generator versions are available in this directory:
+  - v1: legacy hand-written chip table (default)
+  - v2: ATF table based on mtk-snand-ids.c
+Select one with --version, or point --flash-table-dir at a custom generator.
+
 Mode "struct" (--mode struct): for SoCs whose BL2 embeds the flash table as
 a compile-time C struct array with virtual-address name pointers
 (en7523, en7562).  The table is edited in place:
@@ -31,6 +36,7 @@ Usage examples:
   python3 update_bl2_flash_table.py bl2.bin --list
   python3 update_bl2_flash_table.py bl2.bin
   python3 update_bl2_flash_table.py bl2.bin --header-offset 0x3800
+  python3 update_bl2_flash_table.py bl2.bin --version v2
   python3 update_bl2_flash_table.py bl2.bin -o bl2_patched.bin
 
   # Struct mode (en7523 / en7562):
@@ -220,6 +226,10 @@ def backup_file(path: str) -> str:
 #   soc_ecc_ability    u8      1
 #   extend_dev_id      struct  4   (u8 extend_len + u8[3] extend_id)
 #   TOTAL                     53 (or 54 with OTP)
+#
+# Generator v2 (ATF / mtk-snand-ids.c) uses u8 enums and carries read_method
+# instead of soc_ecc_ability, so its entries are 41 bytes.  The fields parsed
+# below (offsets 0..17) are identical in both layouts.
 
 # Binary header (bl2_flash_H) has 6 x u32 = 24 bytes:
 #   flash_entry, flash_name_off, flash_oob_off,
@@ -276,9 +286,9 @@ def parse_and_list_lzma_table(data: bytes) -> None:
 
     # Detect per-entry size: (name_off - header) / count
     entry_size = (flash_name_off - FT_HEADER_SIZE) // flash_entry
-    if entry_size not in (53, 54):
+    if entry_size not in (41, 53, 54):
         print(f'  WARNING: unexpected entry size {entry_size} '
-              f'(expected 53 or 54), proceeding anyway')
+              f'(expected 41 for v2, 53/54 for v1), proceeding anyway')
 
     entries = _ft_parse_entries(data, flash_entry, entry_size)
     names = _ft_read_names(data, flash_name_off, flash_entry)
@@ -510,9 +520,13 @@ def main():
                     help='Update strategy: "lzma" replaces the LZMA stream '
                          '(an7563/an7583); "struct" patches the compile-time '
                          'struct array in place (en7523/en7562)')
+    ap.add_argument('--version', choices=('v1', 'v2'), default='v1',
+                    help='Flash table generator version: v1 (legacy hand-written '
+                         'table) or v2 (ATF mtk-snand-ids.c based). '
+                         'Ignored when --flash-table-dir is given (default: v1)')
     ap.add_argument('--flash-table-dir', default=None,
                     help='Directory containing flash_table_gen Makefile '
-                         '(default: <script-dir>/flash_table)')
+                         '(default: <script-dir>/<version>)')
     ap.add_argument('--output', '-o', default=None,
                     help='Output file (default: overwrite the input)')
     ap.add_argument('--header-offset', type=lambda x: int(x, 0), default=None,
@@ -677,7 +691,7 @@ def _main_lzma(args, bl2: bytearray) -> int:
     # ---- Resolve flash_table_gen directory ---------------------------------
     if args.flash_table_dir is None:
         script_dir = os.path.dirname(os.path.abspath(__file__))
-        args.flash_table_dir = os.path.join(script_dir, 'flash_table')
+        args.flash_table_dir = os.path.join(script_dir, args.version)
     if not os.path.isdir(args.flash_table_dir):
         sys.exit(f'ERROR: flash_table directory not found: {args.flash_table_dir}')
 
