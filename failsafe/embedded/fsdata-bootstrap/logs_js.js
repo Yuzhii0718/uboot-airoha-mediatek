@@ -634,6 +634,34 @@ function createZipArchive(files) {
     });
 }
 
+async function fetchConsoleSnapshot() {
+    const form = new FormData();
+    try {
+        const token = localStorage.getItem("failsafe_console_token");
+        if (token) form.append("token", token);
+    } catch (error) { }
+
+    try {
+        const response = await fetch("/console/snapshot", {
+            method: "POST",
+            body: form,
+            cache: "no-store"
+        });
+        if (response.ok) {
+            const payload = await response.json();
+            if (payload && typeof payload.data === "string")
+                return payload.data;
+        }
+    } catch (error) { }
+
+    /* Fall back to what console.html may already have captured locally. */
+    try {
+        return sessionStorage.getItem("failsafe_console_output") || "";
+    } catch (error) {
+        return "";
+    }
+}
+
 async function exportVisibleLogs() {
     const state = APP_STATE.logs;
     const exportButton = document.getElementById("log_export");
@@ -643,12 +671,7 @@ async function exportVisibleLogs() {
         const sysinfo = await ensureSysInfoLoaded();
         if (!sysinfo) throw new Error(t("logs.export.sysinfo.error"));
 
-        let consoleOutput;
-        try {
-            consoleOutput = sessionStorage.getItem("failsafe_console_output") || "";
-        } catch (error) {
-            throw new Error(String(error));
-        }
+        let consoleOutput = await fetchConsoleSnapshot();
         if (!consoleOutput)
             consoleOutput = `${t("logs.export.console.empty")}\n`;
 
