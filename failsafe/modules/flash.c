@@ -1276,6 +1276,7 @@ enum flash_backup_phase {
 struct flash_backup_session {
 	enum failsafe_storage_src src;
 	enum flash_backup_phase phase;
+	bool terminal_logged;
 
 	u64 start;
 	u64 end;
@@ -1286,6 +1287,7 @@ struct flash_backup_session {
 	bool raw;
 	size_t raw_page_sz;
 
+	char target_name[64];
 	char filename[128];
 	char hdr[512];
 	int hdr_len;
@@ -1328,6 +1330,13 @@ void flash_backup_handler(enum httpd_uri_handler_status status,
 	if (status == HTTP_CB_CLOSED) {
 		st = response->session_data;
 		if (st) {
+			if (!st->terminal_logged)
+				failsafe_log(FAILSAFE_LOG_WARN, "flash",
+					     "backup.interrupted",
+					     "Download %s stopped at %llu/%llu bytes",
+					     st->target_name,
+					     (unsigned long long)st->cur,
+					     (unsigned long long)st->total);
 			flash_close_target(&st->tgt);
 			free(st->buf);
 			free(st);
@@ -1442,6 +1451,9 @@ void flash_backup_handler(enum httpd_uri_handler_status status,
 		st->total = st->end - st->start;
 		st->cur = 0;
 		st->phase = FLASH_BACKUP_PHASE_HDR;
+		strlcpy(st->target_name,
+			target_name[0] ? target_name : "default",
+			sizeof(st->target_name));
 
 		/* filename */
 		{
@@ -1496,6 +1508,13 @@ void flash_backup_handler(enum httpd_uri_handler_status status,
 		response->status = HTTP_RESP_CUSTOM;
 		response->data = st->hdr;
 		response->size = st->hdr_len;
+		failsafe_log(FAILSAFE_LOG_INFO, "flash", "backup.started",
+			     "Download %s 0x%llx-0x%llx (%llu bytes%s)",
+			     st->target_name,
+			     (unsigned long long)st->start,
+			     (unsigned long long)st->end,
+			     (unsigned long long)st->total,
+			     st->raw ? ", raw OOB" : "");
 		return;
 	}
 
@@ -1514,6 +1533,12 @@ void flash_backup_handler(enum httpd_uri_handler_status status,
 
 		remain = st->total - st->cur;
 		if (!remain) {
+			failsafe_log(FAILSAFE_LOG_SUCCESS, "flash",
+				     "backup.completed",
+				     "Downloaded %s (%llu bytes)",
+				     st->target_name,
+				     (unsigned long long)st->total);
+			st->terminal_logged = true;
 			response->status = HTTP_RESP_NONE;
 			return;
 		}
@@ -1547,8 +1572,10 @@ void flash_backup_handler(enum httpd_uri_handler_status status,
 				goto io_err;
 		}
 
-		if (!got)
+		if (!got) {
+			ret = -EIO;
 			goto io_err;
+		}
 
 		st->cur += got;
 
@@ -1592,6 +1619,11 @@ oom:
 	return;
 
 io_err:
+	st->terminal_logged = true;
+	failsafe_log(FAILSAFE_LOG_ERROR, "flash", "backup.failed",
+		     "Download %s failed at %llu/%llu bytes (code %d)",
+		     st->target_name, (unsigned long long)st->cur,
+		     (unsigned long long)st->total, ret);
 	response->status = HTTP_RESP_NONE;
 	return;
 }
@@ -1785,6 +1817,8 @@ void flash_handler(enum httpd_uri_handler_status status,
 			ret = flash_target_read(&tgt, read_start, buf,
 						read_len, &readsz);
 			if (ret || readsz != read_len) {
+				if (!ret)
+					ret = -EIO;
 				free(buf);
 				flash_close_target(&tgt);
 				goto io_err;
@@ -1828,6 +1862,19 @@ void flash_handler(enum httpd_uri_handler_status status,
 		}
 		free(hex);
 
+		if (!has_chunk || chunk == 0)
+			failsafe_log(FAILSAFE_LOG_SUCCESS, "flash",
+				     "read.completed",
+				     "Read %s 0x%llx-0x%llx (%zu bytes%s)",
+				     target_name[0] ? target_name : "default",
+				     (unsigned long long)start,
+				     (unsigned long long)end, len,
+#ifdef CONFIG_WEBUI_FAILSAFE_NAND_RAW
+				     raw_mode ? ", raw OOB" : ""
+#else
+				     ""
+#endif
+				     );
 		failsafe_http_reply_json_alloc(response, 200, json, json);
 		return;
 	}
@@ -1937,7 +1984,9 @@ void flash_handler(enum httpd_uri_handler_status status,
 			goto io_err;
 
 		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "write.completed",
-			     "Raw flash write completed (%zu bytes)", len);
+			     "Wrote %s at 0x%llx (%zu bytes, %zu skipped)",
+			     target_name[0] ? target_name : "default",
+			     (unsigned long long)start, len, skipped);
 		json = malloc(128);
 		if (!json)
 			goto oom;
@@ -2074,7 +2123,10 @@ void flash_handler(enum httpd_uri_handler_status status,
 			goto io_err;
 
 		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "restore.completed",
-			     "Flash backup restored (%zu bytes)", len);
+			     "Restored %s 0x%llx-0x%llx (%zu bytes, %zu skipped)",
+			     target_name[0] ? target_name : "default",
+			     (unsigned long long)start,
+			     (unsigned long long)end, len, skipped);
 		json = malloc(192);
 		if (!json)
 			goto oom;
@@ -2141,8 +2193,11 @@ void flash_handler(enum httpd_uri_handler_status status,
 			goto io_err;
 
 		failsafe_log(FAILSAFE_LOG_SUCCESS, "flash", "erase.completed",
-			     "Flash erase completed (%llu bytes)",
-			     (unsigned long long)len);
+			     "Erased %s 0x%llx-0x%llx (%llu bytes, %u skipped)",
+			     target_name[0] ? target_name : "default",
+			     (unsigned long long)start,
+			     (unsigned long long)end,
+			     (unsigned long long)len, skipped_blocks);
 		json = malloc(192);
 		if (!json)
 			goto oom;
@@ -2158,24 +2213,37 @@ void flash_handler(enum httpd_uri_handler_status status,
 	}
 
 bad_req:
+	failsafe_log(FAILSAFE_LOG_WARN, "flash", "operation.rejected",
+		     "Flash %s request rejected for %s", op,
+		     target_name[0] ? target_name : "unknown target");
 	failsafe_http_reply_json(response, 400,
 		"{\"ok\":false,\"error\":\"bad_request\"}\n");
 	return;
 bad_target:
+	failsafe_log(FAILSAFE_LOG_ERROR, "flash", "target.open_failed",
+		     "Flash %s target %s unavailable", op,
+		     target_name[0] ? target_name : "unknown");
 	failsafe_http_reply_json(response, 404,
 		"{\"ok\":false,\"error\":\"target_not_found\"}\n");
 	return;
 bad_range:
+	failsafe_log(FAILSAFE_LOG_WARN, "flash", "range.rejected",
+		     "Flash %s range rejected for %s", op,
+		     target_name[0] ? target_name : "unknown target");
 	failsafe_http_reply_json(response, 400,
 		"{\"ok\":false,\"error\":\"bad_range\"}\n");
 	return;
 oom:
+	failsafe_log(FAILSAFE_LOG_ERROR, "flash", "operation.no_memory",
+		     "Flash %s could not allocate memory", op);
 	failsafe_http_reply_json(response, 500,
 		"{\"ok\":false,\"error\":\"oom\"}\n");
 	return;
 io_err:
 	failsafe_log(FAILSAFE_LOG_ERROR, "flash", "operation.failed",
-		     "Flash operation failed (code %d)", ret);
+		     "Flash %s %s at 0x%llx failed (code %d)", op,
+		     target_name[0] ? target_name : "unknown",
+		     (unsigned long long)start, ret);
 	failsafe_http_reply_json(response, 500,
 		"{\"ok\":false,\"error\":\"io\"}\n");
 	return;

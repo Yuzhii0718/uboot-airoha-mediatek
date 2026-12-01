@@ -175,18 +175,19 @@ void env_set_handler(enum httpd_uri_handler_status status,
 	if (!ret)
 		ret = env_save();
 
-	free(name);
-	free(value);
-
 	if (ret) {
 		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "set.failed",
-			     "Environment variable update failed (code %d)", ret);
+			     "Set variable '%s' failed (code %d)", name, ret);
+		free(name);
+		free(value);
 		failsafe_http_reply_text(response, 500, "save failed");
 		return;
 	}
 
 	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "set.completed",
-		     "Environment variable updated");
+		     "Set '%s' (value redacted)", name);
+	free(name);
+	free(value);
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
@@ -216,17 +217,18 @@ void env_unset_handler(enum httpd_uri_handler_status status,
 	if (!ret)
 		ret = env_save();
 
-	free(name);
-
 	if (ret) {
 		failsafe_log(FAILSAFE_LOG_ERROR, "environment", "unset.failed",
-			     "Environment variable removal failed (code %d)", ret);
+			     "Remove variable '%s' failed (code %d)", name,
+			     ret);
+		free(name);
 		failsafe_http_reply_text(response, 500, "save failed");
 		return;
 	}
 
 	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "unset.completed",
-		     "Environment variable removed");
+		     "Removed variable '%s'", name);
+	free(name);
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
@@ -292,7 +294,7 @@ void env_restore_handler(enum httpd_uri_handler_status status,
 	}
 
 	failsafe_log(FAILSAFE_LOG_SUCCESS, "environment", "restore.completed",
-		     "Environment restored from upload");
+		     "Environment restored from upload (%zu bytes)", fw->size);
 	failsafe_http_reply_text(response, 200, "ok");
 }
 
