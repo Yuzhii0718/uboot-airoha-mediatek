@@ -649,17 +649,62 @@ async function fetchConsoleSnapshot() {
         });
         if (response.ok) {
             const payload = await response.json();
-            if (payload && typeof payload.data === "string")
-                return payload.data;
+            if (payload && typeof payload.data === "string") {
+                return {
+                    ok: true, status: response.status, data: payload.data,
+                    overflow: payload.overflow === true, fallback: false
+                };
+            }
+        } else {
+            return { ok: false, status: response.status, data: "", fallback: true };
         }
     } catch (error) { }
 
     /* Fall back to what console.html may already have captured locally. */
     try {
-        return sessionStorage.getItem("failsafe_console_output") || "";
+        return {
+            ok: false, status: 0,
+            data: sessionStorage.getItem("failsafe_console_output") || "",
+            fallback: true
+        };
     } catch (error) {
-        return "";
+        return { ok: false, status: 0, data: "", fallback: true };
     }
+}
+
+async function fetchExportJson(url) {
+    try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) return { ok: false, status: response.status, data: null };
+        return { ok: true, status: response.status, data: await response.json() };
+    } catch (error) {
+        return { ok: false, status: 0, data: null };
+    }
+}
+
+async function fetchExportText(url) {
+    try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) return { ok: false, status: response.status, text: "" };
+        return { ok: true, status: response.status, text: await response.text() };
+    } catch (error) {
+        return { ok: false, status: 0, text: "" };
+    }
+}
+
+function exportJsonValue(result) {
+    return result.ok ? result.data :
+        { error: result.status ? `HTTP ${result.status}` : "unavailable" };
+}
+
+function addExportFile(files, manifest, name, content, source, result) {
+    files.push({ name, content });
+    manifest.files.push(name);
+    manifest.sources[name] = {
+        source,
+        ok: result ? !!result.ok : true,
+        status: result && result.status ? result.status : "ok"
+    };
 }
 
 async function exportVisibleLogs() {
@@ -668,22 +713,126 @@ async function exportVisibleLogs() {
     if (exportButton) exportButton.disabled = true;
 
     try {
-        const sysinfo = await ensureSysInfoLoaded();
-        if (!sysinfo) throw new Error(t("logs.export.sysinfo.error"));
+        /* /sysinfo only exists when WEBUI_FAILSAFE_ADVANCED is enabled. */
+        const sysinfoPayload = await ensureSysInfoLoaded();
+        const sysinfo = sysinfoPayload || {};
 
-        let consoleOutput = await fetchConsoleSnapshot();
+        const snapshot = await fetchConsoleSnapshot();
+        let consoleOutput = snapshot.data;
         if (!consoleOutput)
             consoleOutput = `${t("logs.export.console.empty")}\n`;
 
+        /* Read-only endpoints only: export must never change device state. */
+        const [envResult, envSize, nand, flashInfo, flashLayouts,
+               simgInfo, simgBadBlocks, ubiInfo, ubiVolumes, ubiMtd,
+               versionText, atfVersion] = await Promise.all([
+            fetchExportText("/env/list"),
+            fetchExportText("/env/size"),
+            fetchExportJson("/sysinfo/nand"),
+            fetchExportJson("/flash/info"),
+            fetchExportJson("/flash/layouts"),
+            fetchExportJson("/simg/info"),
+            fetchExportJson("/simg/badblocks"),
+            fetchExportJson("/ubi/info"),
+            fetchExportJson("/ubi/volumes"),
+            fetchExportJson("/ubi/mtd_list"),
+            fetchExportText("/version"),
+            fetchExportText("/atfversion")
+        ]);
+
+        const generatedAt = new Date().toISOString();
+        const visible = visibleLogEntries();
         const soc = sanitizeFilenameComponent(sysinfo.soc) || "unknown-soc";
         const board = sanitizeFilenameComponent(sysinfo.board?.model) || "unknown-board";
-        const files = [
-            {
-                name: "events.json",
-                content: `${JSON.stringify(visibleLogEntries(), null, 2)}\n`
+
+        const files = [];
+        const manifest = {
+            generated_at: generatedAt,
+            ui: {
+                page: APP_STATE.page || "",
+                log_entries: state ? state.entries.length : 0,
+                exported_entries: visible.length,
+                sysinfo_available: !!sysinfoPayload
             },
-            { name: "console.log", content: consoleOutput }
-        ];
+            console: {
+                overflow: snapshot.overflow === true,
+                fallback: snapshot.fallback === true
+            },
+            files: [],
+            sources: {}
+        };
+
+        addExportFile(files, manifest, "events.json",
+            `${JSON.stringify(visible, null, 2)}\n`,
+            "visible log entries from /logs/poll", { ok: true });
+        addExportFile(files, manifest, "console.log", consoleOutput,
+            "/console/snapshot", snapshot);
+
+        addExportFile(files, manifest, "env.txt",
+            (envResult.ok ? envResult.text : `# ${envResult.status || "unavailable"}\n`),
+            "/env/list", envResult);
+
+        addExportFile(files, manifest, "system.json",
+            `${JSON.stringify({
+                generated_at: generatedAt,
+                summary: {
+                    soc: sysinfo.soc || "",
+                    board: sysinfo.board || {},
+                    ram: sysinfo.ram || {},
+                    boot: sysinfo.boot || {},
+                    build_variant: sysinfo.build_variant || "",
+                    fip_size: sysinfo.fip_size ?? null,
+                    atf: sysinfo.atf === true,
+                    env_size: envSize.text.trim()
+                },
+                versions: {
+                    u_boot: versionText.ok ? versionText.text.trim() :
+                        `HTTP ${versionText.status}`,
+                    boot_chain: atfVersion.ok ? atfVersion.text.trim() :
+                        `HTTP ${atfVersion.status}`
+                }
+            }, null, 2)}\n`,
+            "/sysinfo, /env/size, /version, /atfversion",
+            { ok: versionText.ok && atfVersion.ok && envSize.ok,
+              status: versionText.status || atfVersion.status || envSize.status });
+
+        addExportFile(files, manifest, "storage.json",
+            `${JSON.stringify({
+                generated_at: generatedAt,
+                summary: {
+                    nand: nand.data?.nand || null,
+                    mmc: flashInfo.data?.mmc || null,
+                    mtd: flashInfo.data?.mtd || null
+                },
+                flash: {
+                    info: exportJsonValue(flashInfo),
+                    layouts: exportJsonValue(flashLayouts)
+                },
+                simg: {
+                    info: exportJsonValue(simgInfo),
+                    badblocks: exportJsonValue(simgBadBlocks)
+                },
+                ubi: {
+                    info: exportJsonValue(ubiInfo),
+                    volumes: exportJsonValue(ubiVolumes),
+                    mtd_list: exportJsonValue(ubiMtd)
+                }
+            }, null, 2)}\n`,
+            "/sysinfo/nand, /flash/info, /flash/layouts, " +
+            "/simg/info, /simg/badblocks, " +
+            "/ubi/info, /ubi/volumes, /ubi/mtd_list",
+            { ok: nand.ok && flashInfo.ok && flashLayouts.ok &&
+                  simgInfo.ok && simgBadBlocks.ok &&
+                  ubiInfo.ok && ubiVolumes.ok && ubiMtd.ok,
+              status: nand.status || flashInfo.status || flashLayouts.status ||
+                      simgInfo.status || simgBadBlocks.status ||
+                      ubiInfo.status || ubiVolumes.status || ubiMtd.status });
+
+        /* Written last so it can enumerate every file above. */
+        addExportFile(files, manifest, "manifest.json",
+            `${JSON.stringify(manifest, null, 2)}\n`,
+            "local", { ok: true });
+
         const blob = createZipArchive(files);
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
