@@ -51,6 +51,6 @@ emmc_write_bl2=run filesize_to_blk && test 0x$cnt -le 0x2000 && mmc partconf 0 1
 #
 ethaddr_factory=part start mmc 0 factory part_addr && mmc read $fwaddr $part_addr 0x100 && setexpr.b maclow *0x46004005 + 2 && mw.b 0x46004005 $maclow && env readmem -b ethaddr 0x46004000 0x6 ; setenv maclow ; setenv ethaddr_factory
 reset_factory=eraseenv && reset
-_init_env=setenv _init_env ; saveenv ; saveenv
+_init_env=setenv _init_env ; setenv filesize ; saveenv ; saveenv
 _firstboot=setenv _firstboot ; run ethaddr_factory ; run _switch_to_menu ; run _init_env ; run boot_first
 _switch_to_menu=setenv _switch_to_menu ; setenv bootdelay 3 ; setenv bootmenu_delay 3 ; setenv bootmenu_0 $bootmenu_0d ; setenv bootmenu_0d
