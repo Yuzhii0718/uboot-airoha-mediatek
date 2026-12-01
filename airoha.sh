@@ -336,6 +336,24 @@ check_atf_tree() {
 	fi
 }
 
+# The paired atf-airoha tree must implement the EN7523_UBI_LAYOUT contract:
+# accept the layout and record it in output/<soc>/ubi-layout.  A tree that
+# ignores the variable (e.g. Yuzhii0718/atf-airoha@atf-v2.10) happily builds a
+# stock BL2 and only fails the post-build check 37 s later with a misleading
+# "did not build BL2" message.  Fail early, before the ATF build starts.
+check_atf_ubi_layout() {
+	[ "${ATF_UBI_LAYOUT}" = default ] && return 0
+
+	if ! grep -q 'EN7523_UBI_LAYOUT' "${ATF_DIR}/build.sh" 2>/dev/null; then
+		error "The ATF tree at ${ATF_DIR} does not implement EN7523_UBI_LAYOUT=${ATF_UBI_LAYOUT}."
+		error "It predates the HL202 bounded-UBI layout and would build a stock BL2."
+		error "Fix one of these, then re-run:"
+		error "  * point AIROHA_ATF_REF at the matching TF-A tree, or"
+		error "  * apply .github/patches/atf-airoha-hl202.patch to ${ATF_DIR}"
+		exit 1
+	fi
+}
+
 get_bootext_prefix() {
 	local blobs_dir embed_certs prefix
 	blobs_dir=$(sed -n 's/^CONFIG_AIROHA_FIP_BLOBS_DIR="\(.*\)"$/\1/p' "${UBOOT_DIR}/.config")
@@ -599,6 +617,7 @@ build_atf_source() {
 
 	step "Build ATF from source [${SOC_UPPER} -> ${ATF_SOC}]"
 	check_atf_tree
+	check_atf_ubi_layout
 
 	local src="${ATF_DIR}/output/${ATF_SOC}"
 	if [ "${ATF_UBI_LAYOUT}" != default ]; then
@@ -610,8 +629,13 @@ build_atf_source() {
 	}
 
 	if [ "${ATF_UBI_LAYOUT}" != default ]; then
-		grep -Fxq "${ATF_UBI_LAYOUT}" "${src}/ubi-layout" ||
-			die "TF-A did not build BL2 for ${ATF_UBI_LAYOUT}; use the matching TF-A tree."
+		local marker="${src}/ubi-layout"
+		[ -f "${marker}" ] ||
+			die "TF-A built BL2 but did not record its UBI layout in ${marker}; use the matching TF-A tree."
+		local built_layout
+		built_layout=$(tr -d '\r\n' < "${marker}")
+		[ "${built_layout}" = "${ATF_UBI_LAYOUT}" ] ||
+			die "TF-A built BL2 for UBI layout '${built_layout}', but ${SOC}:${BOARD} needs '${ATF_UBI_LAYOUT}'."
 	fi
 	local bl2="${src}/${ATF_SOC}-bl2.bin"
 	local bl31="${src}/${ATF_SOC}-bl31.lzma"
@@ -825,8 +849,11 @@ main() {
 
 	if [ "${STAGE}" != "atf" ]; then
 		if [ "${ATF_UBI_LAYOUT}" != default ]; then
-			grep -Fxq "${ATF_UBI_LAYOUT}" "${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}/ubi-layout" ||
-				die "Missing HL202 TF-A blobs; run STAGE=atf first."
+			local staged="${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}/ubi-layout"
+			[ -f "${staged}" ] ||
+				die "Missing TF-A blobs for UBI layout '${ATF_UBI_LAYOUT}' (${staged}); run STAGE=atf first."
+			grep -Fxq "${ATF_UBI_LAYOUT}" "${staged}" ||
+				die "Staged TF-A blobs are for a different UBI layout; run STAGE=atf first."
 		fi
 		build_uboot
 		copy_outputs
