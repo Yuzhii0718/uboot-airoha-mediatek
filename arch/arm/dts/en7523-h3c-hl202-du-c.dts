@@ -48,9 +48,9 @@
 
 /*
  * UBI boot layout: BootROM loads the BL2 preloader from offset 0x800 of the
- * first eraseblock; BL31+U-Boot lives in the "fip" UBI volume. The remaining
- * eraseblocks are one UBI device, whose "factory" volume holds the 512 KiB
- * HL2-512K compact image produced by AN75XX-factory.
+ * first eraseblock; BL31+U-Boot lives in the "fip" UBI volume. UBI ends at
+ * 0x0ddc0000, before the stock calibration and BMT/BBT areas. Its "factory"
+ * volume holds the 512 KiB HL2-512K compact image produced by AN75XX-factory.
  */
 &snfi {
 	status = "okay";
@@ -69,7 +69,7 @@
 
 		partition@20000 {
 			label = "ubi";
-			reg = <0x20000 0x000000>;
+			reg = <0x20000 0x0dda0000>;
 		};
 	};
 };
