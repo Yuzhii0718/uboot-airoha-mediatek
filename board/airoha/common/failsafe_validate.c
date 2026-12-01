@@ -245,10 +245,17 @@ static int failsafe_validate_fip(const void *data, size_t size)
 {
 	int ret;
 
-	/* 'fip' = UBI volume with a FIP (BL31+U-Boot, or the legacy
-	 * BL2+BL31+U-Boot single-FIP).  Any non-empty ToC is accepted.
+	/* 'fip' = UBI volume with BL31, optionally with U-Boot as well.
+	 * A preloader FIP contains only tb-fw (BL2) and must not be accepted
+	 * here.  Validate every ToC payload, then require the soc-fw entry;
+	 * legacy full-chain FIPs may also include tb-fw.
 	 */
 	ret = failsafe_fip_validate(data, size, 0, NULL, "fip");
+	if (ret)
+		return ret;
+
+	ret = failsafe_fip_validate(data, size, 0,
+				    failsafe_fip_uuid_soc_fw, "fip BL31");
 	if (ret)
 		return ret;
 
