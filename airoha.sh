@@ -154,11 +154,6 @@ fi
 BLOBS_SOURCE_DIR="${UBOOT_DIR}/tools/build_airoha/source"
 STAGE="${STAGE:-all}"
 BLOBS="${BLOBS:-auto}"
-ATF_UBI_LAYOUT=default
-if [ "${SOC}:${BOARD}" = "en7523:h3c_hl202-du-c" ]; then
-	[ "${BLOBS}" != prebuilt ] || die "HL202 needs board-specific BL2 from the TF-A source tree."
-	ATF_UBI_LAYOUT=hl202
-fi
 
 case "${STAGE}" in
 	all|uboot|atf)
@@ -332,24 +327,6 @@ check_atf_tree() {
 	if [ ! -x "${ATF_DIR}/build.sh" ]; then
 		error "${ATF_DIR}/build.sh not found or not executable."
 		error "Is ${ATF_DIR} the atf-airoha source tree?"
-		exit 1
-	fi
-}
-
-# The paired atf-airoha tree must implement the EN7523_UBI_LAYOUT contract:
-# accept the layout and record it in output/<soc>/ubi-layout.  A tree that
-# ignores the variable (e.g. Yuzhii0718/atf-airoha@atf-v2.10) happily builds a
-# stock BL2 and only fails the post-build check 37 s later with a misleading
-# "did not build BL2" message.  Fail early, before the ATF build starts.
-check_atf_ubi_layout() {
-	[ "${ATF_UBI_LAYOUT}" = default ] && return 0
-
-	if ! grep -q 'EN7523_UBI_LAYOUT' "${ATF_DIR}/build.sh" 2>/dev/null; then
-		error "The ATF tree at ${ATF_DIR} does not implement EN7523_UBI_LAYOUT=${ATF_UBI_LAYOUT}."
-		error "It predates the HL202 bounded-UBI layout and would build a stock BL2."
-		error "Fix one of these, then re-run:"
-		error "  * point AIROHA_ATF_REF at the matching TF-A tree, or"
-		error "  * apply .github/patches/atf-airoha-hl202.patch to ${ATF_DIR}"
 		exit 1
 	fi
 }
@@ -617,50 +594,31 @@ build_atf_source() {
 
 	step "Build ATF from source [${SOC_UPPER} -> ${ATF_SOC}]"
 	check_atf_tree
-	check_atf_ubi_layout
 
-	local src="${ATF_DIR}/output/${ATF_SOC}"
-	if [ "${ATF_UBI_LAYOUT}" != default ]; then
-		rm -f "${src}/ubi-layout"
-	fi
-	( cd "${ATF_DIR}" && SOC="${ATF_SOC}" EN7523_UBI_LAYOUT="${ATF_UBI_LAYOUT}" ./build.sh all ) || {
+	( cd "${ATF_DIR}" && SOC="${ATF_SOC}" ./build.sh all ) || {
 		error "ATF build failed (see the log above)."
 		exit 1
 	}
 
-	if [ "${ATF_UBI_LAYOUT}" != default ]; then
-		local marker="${src}/ubi-layout"
-		[ -f "${marker}" ] ||
-			die "TF-A built BL2 but did not record its UBI layout in ${marker}; use the matching TF-A tree."
-		local built_layout
-		built_layout=$(tr -d '\r\n' < "${marker}")
-		[ "${built_layout}" = "${ATF_UBI_LAYOUT}" ] ||
-			die "TF-A built BL2 for UBI layout '${built_layout}', but ${SOC}:${BOARD} needs '${ATF_UBI_LAYOUT}'."
-	fi
+	local src="${ATF_DIR}/output/${ATF_SOC}"
 	local bl2="${src}/${ATF_SOC}-bl2.bin"
 	local bl31="${src}/${ATF_SOC}-bl31.lzma"
 	local bl1="${src}/${ATF_SOC}-bl1.bin"
 
 	[ -f "${bl2}" ]  || { error "ATF did not generate BL2:  ${bl2}";  exit 1; }
 	[ -f "${bl31}" ] || { error "ATF did not generate BL31: ${bl31}"; exit 1; }
-	if [ "${ATF_UBI_LAYOUT}" != default ]; then
-		[ -s "${bl1}" ] || die "ATF did not generate BL1: ${bl1}"
-	fi
 
 	local dest="${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}"
 	mkdir -p "${dest}"
 	# Clear the previous contents first so a failed build can never leave a
 	# stale blob of another SoC behind.
-	rm -f "${dest}/bl2.bin" "${dest}/bl31.lzma" "${dest}/bl1.bin" "${dest}/ubi-layout"
+	rm -f "${dest}/bl2.bin" "${dest}/bl31.lzma" "${dest}/bl1.bin"
 
 	cp -f "${bl2}"  "${dest}/bl2.bin"
 	cp -f "${bl31}" "${dest}/bl31.lzma"
 	# BL1 only exists on the EN7523 ATF platform.
 	if [ -f "${bl1}" ]; then
 		cp -f "${bl1}" "${dest}/bl1.bin"
-	fi
-	if [ "${ATF_UBI_LAYOUT}" != default ]; then
-		cp -f "${src}/ubi-layout" "${dest}/ubi-layout"
 	fi
 
 	info "Staged ATF blobs in ${dest}/"
@@ -848,13 +806,6 @@ main() {
 	fi
 
 	if [ "${STAGE}" != "atf" ]; then
-		if [ "${ATF_UBI_LAYOUT}" != default ]; then
-			local staged="${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}/ubi-layout"
-			[ -f "${staged}" ] ||
-				die "Missing TF-A blobs for UBI layout '${ATF_UBI_LAYOUT}' (${staged}); run STAGE=atf first."
-			grep -Fxq "${ATF_UBI_LAYOUT}" "${staged}" ||
-				die "Staged TF-A blobs are for a different UBI layout; run STAGE=atf first."
-		fi
 		build_uboot
 		copy_outputs
 	fi
