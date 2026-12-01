@@ -154,6 +154,11 @@ fi
 BLOBS_SOURCE_DIR="${UBOOT_DIR}/tools/build_airoha/source"
 STAGE="${STAGE:-all}"
 BLOBS="${BLOBS:-auto}"
+ATF_UBI_LAYOUT=default
+if [ "${SOC}:${BOARD}" = "en7523:h3c_hl202-du-c" ]; then
+	[ "${BLOBS}" != prebuilt ] || die "HL202 needs board-specific BL2 from the TF-A source tree."
+	ATF_UBI_LAYOUT=hl202
+fi
 
 case "${STAGE}" in
 	all|uboot|atf)
@@ -595,30 +600,43 @@ build_atf_source() {
 	step "Build ATF from source [${SOC_UPPER} -> ${ATF_SOC}]"
 	check_atf_tree
 
-	( cd "${ATF_DIR}" && SOC="${ATF_SOC}" ./build.sh all ) || {
+	local src="${ATF_DIR}/output/${ATF_SOC}"
+	if [ "${ATF_UBI_LAYOUT}" != default ]; then
+		rm -f "${src}/ubi-layout"
+	fi
+	( cd "${ATF_DIR}" && SOC="${ATF_SOC}" EN7523_UBI_LAYOUT="${ATF_UBI_LAYOUT}" ./build.sh all ) || {
 		error "ATF build failed (see the log above)."
 		exit 1
 	}
 
-	local src="${ATF_DIR}/output/${ATF_SOC}"
+	if [ "${ATF_UBI_LAYOUT}" != default ]; then
+		grep -Fxq "${ATF_UBI_LAYOUT}" "${src}/ubi-layout" ||
+			die "TF-A did not build BL2 for ${ATF_UBI_LAYOUT}; use the matching TF-A tree."
+	fi
 	local bl2="${src}/${ATF_SOC}-bl2.bin"
 	local bl31="${src}/${ATF_SOC}-bl31.lzma"
 	local bl1="${src}/${ATF_SOC}-bl1.bin"
 
 	[ -f "${bl2}" ]  || { error "ATF did not generate BL2:  ${bl2}";  exit 1; }
 	[ -f "${bl31}" ] || { error "ATF did not generate BL31: ${bl31}"; exit 1; }
+	if [ "${ATF_UBI_LAYOUT}" != default ]; then
+		[ -s "${bl1}" ] || die "ATF did not generate BL1: ${bl1}"
+	fi
 
 	local dest="${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}"
 	mkdir -p "${dest}"
 	# Clear the previous contents first so a failed build can never leave a
 	# stale blob of another SoC behind.
-	rm -f "${dest}/bl2.bin" "${dest}/bl31.lzma" "${dest}/bl1.bin"
+	rm -f "${dest}/bl2.bin" "${dest}/bl31.lzma" "${dest}/bl1.bin" "${dest}/ubi-layout"
 
 	cp -f "${bl2}"  "${dest}/bl2.bin"
 	cp -f "${bl31}" "${dest}/bl31.lzma"
 	# BL1 only exists on the EN7523 ATF platform.
 	if [ -f "${bl1}" ]; then
 		cp -f "${bl1}" "${dest}/bl1.bin"
+	fi
+	if [ "${ATF_UBI_LAYOUT}" != default ]; then
+		cp -f "${src}/ubi-layout" "${dest}/ubi-layout"
 	fi
 
 	info "Staged ATF blobs in ${dest}/"
@@ -806,6 +824,10 @@ main() {
 	fi
 
 	if [ "${STAGE}" != "atf" ]; then
+		if [ "${ATF_UBI_LAYOUT}" != default ]; then
+			grep -Fxq "${ATF_UBI_LAYOUT}" "${BLOBS_SOURCE_DIR}/${BLOB_VARIANT}/ubi-layout" ||
+				die "Missing HL202 TF-A blobs; run STAGE=atf first."
+		fi
 		build_uboot
 		copy_outputs
 	fi
