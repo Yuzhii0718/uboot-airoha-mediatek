@@ -237,6 +237,24 @@
     background: var(--err-bg);
 }
 
+.log-export-progress {
+    margin: 0 16px 8px;
+}
+
+.log-export-progress[hidden] {
+    display: none;
+}
+
+.log-export-progress .bar {
+    width: 100%;
+}
+
+.log-export-progress .settings-status {
+    margin: 6px 0 0;
+    text-align: center;
+    font-size: 0.76rem;
+}
+
 .log-entries {
     flex: 1;
     min-height: 0;

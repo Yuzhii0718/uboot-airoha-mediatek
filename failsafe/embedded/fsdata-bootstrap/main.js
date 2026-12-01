@@ -2185,6 +2185,13 @@ function getNowYYYYMMDD() {
     return `${year}${month}${day}`;
 }
 
+function getNowYYYYMMDDHHMM() {
+    const now = new Date();
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+        `${pad(now.getHours())}${pad(now.getMinutes())}`;
+}
+
 function makeBackupDownloadName(originalName) {
     const boardModel = APP_STATE.sysinfo?.board?.model ?? "";
     const boardComponent = sanitizeFilenameComponent(boardModel) || "board";

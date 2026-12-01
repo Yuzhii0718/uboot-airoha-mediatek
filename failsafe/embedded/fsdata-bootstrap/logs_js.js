@@ -10,6 +10,25 @@
 
 const LOG_DRAWER_MAX_ENTRIES = 64;
 
+let exportProgressTimer = null;
+
+function setExportProgress(percent, message) {
+    const wrap = document.getElementById("log_export_progress");
+    const bar = document.getElementById("log_export_bar");
+    const status = document.getElementById("log_export_status");
+    if (!wrap || !bar || !status) return;
+
+    if (percent === null || percent === undefined) {
+        wrap.hidden = true;
+        return;
+    }
+    wrap.hidden = false;
+    bar.style.setProperty("--percent",
+        Math.max(0, Math.min(100, Math.round(percent))));
+    status.textContent = message || "";
+    status.classList.remove("red");
+}
+
 function ensureLogDrawer() {
     let backdrop = document.getElementById("failsafe_log_backdrop");
     if (backdrop) return backdrop;
@@ -125,6 +144,20 @@ function ensureLogDrawer() {
     notice.className = "log-notice";
     notice.setAttribute("role", "status");
     panel.appendChild(notice);
+
+    const exportProgress = document.createElement("div");
+    exportProgress.id = "log_export_progress";
+    exportProgress.className = "log-export-progress";
+    exportProgress.hidden = true;
+    const exportBar = document.createElement("div");
+    exportBar.id = "log_export_bar";
+    exportBar.className = "bar";
+    exportBar.style.setProperty("--percent", 0);
+    const exportStatus = document.createElement("p");
+    exportStatus.id = "log_export_status";
+    exportStatus.className = "settings-status";
+    exportProgress.append(exportBar, exportStatus);
+    panel.appendChild(exportProgress);
 
     const list = document.createElement("div");
     list.id = "log_entries";
@@ -713,19 +746,26 @@ async function exportVisibleLogs() {
     if (exportButton) exportButton.disabled = true;
 
     try {
+        if (exportProgressTimer) {
+            window.clearTimeout(exportProgressTimer);
+            exportProgressTimer = null;
+        }
+        setExportProgress(0,
+            t("logs.export.progress.sysinfo", "Reading device information..."));
+
         /* /sysinfo only exists when WEBUI_FAILSAFE_ADVANCED is enabled. */
         const sysinfoPayload = await ensureSysInfoLoaded();
         const sysinfo = sysinfoPayload || {};
 
+        setExportProgress(5,
+            t("logs.export.progress.console", "Capturing console output..."));
         const snapshot = await fetchConsoleSnapshot();
         let consoleOutput = snapshot.data;
         if (!consoleOutput)
             consoleOutput = `${t("logs.export.console.empty")}\n`;
 
         /* Read-only endpoints only: export must never change device state. */
-        const [envResult, envSize, nand, flashInfo, flashLayouts,
-               simgInfo, simgBadBlocks, ubiInfo, ubiVolumes, ubiMtd,
-               versionText, atfVersion] = await Promise.all([
+        const sourceRequests = [
             fetchExportText("/env/list"),
             fetchExportText("/env/size"),
             fetchExportJson("/sysinfo/nand"),
@@ -738,7 +778,27 @@ async function exportVisibleLogs() {
             fetchExportJson("/ubi/mtd_list"),
             fetchExportText("/version"),
             fetchExportText("/atfversion")
-        ]);
+        ];
+        let sourcesDone = 0;
+        const sourceStatus = () =>
+            t("logs.export.progress.sources", "Collecting diagnostics ($1/$2)...")
+                .replace("$1", sourcesDone)
+                .replace("$2", sourceRequests.length);
+        setExportProgress(15, sourceStatus());
+
+        const [envResult, envSize, nand, flashInfo, flashLayouts,
+               simgInfo, simgBadBlocks, ubiInfo, ubiVolumes, ubiMtd,
+               versionText, atfVersion] = await Promise.all(
+            sourceRequests.map((request) => request.then((result) => {
+                sourcesDone++;
+                setExportProgress(
+                    15 + Math.round(sourcesDone / sourceRequests.length * 70),
+                    sourceStatus());
+                return result;
+            }))
+        );
+        setExportProgress(85,
+            t("logs.export.progress.pack", "Building archive..."));
 
         const generatedAt = new Date().toISOString();
         const visible = visibleLogEntries();
@@ -833,16 +893,22 @@ async function exportVisibleLogs() {
             `${JSON.stringify(manifest, null, 2)}\n`,
             "local", { ok: true });
 
+        setExportProgress(90,
+            t("logs.export.progress.pack", "Building archive..."));
         const blob = createZipArchive(files);
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${soc}_${board}_${getNowYYYYMMDD()}.zip`;
+        link.download = `diagnosis_${soc}_${board}_${getNowYYYYMMDDHHMM()}.zip`;
         document.body.appendChild(link);
         link.click();
         link.remove();
+        setExportProgress(100,
+            t("logs.export.progress.done", "Export ready."));
+        exportProgressTimer = window.setTimeout(() => setExportProgress(null), 2000);
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
+        setExportProgress(null);
         const detail = error instanceof Error ? error.message : String(error);
         if (state) {
             state.error = `${t("logs.export.error")}: ${detail}`;
