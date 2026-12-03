@@ -45,6 +45,7 @@
 #include <linux/mtd/nand.h>
 #include <linux/mtd/spi-nor.h>
 #include <linux/mtd/spinand.h>
+#include <soc/airoha/airoha_pnand.h>
 #include <failsafe/mtd.h>
 #endif
 
@@ -284,6 +285,19 @@ static const char *flash_mtd_chip_model(struct mtd_info *mtd, char *out,
 				snprintf(out, out_sz, "%s", mname);
 				return out;
 			}
+		}
+	}
+#endif
+
+	/* Parallel NAND: the MTD name only carries the controller name
+	 * ("nand%d"), the driver knows the detected device table entry. */
+#if IS_ENABLED(CONFIG_AIROHA_PARALLEL_NAND)
+	if (mtd->type == MTD_NANDFLASH || mtd->type == MTD_MLCNANDFLASH) {
+		const char *chip = airoha_pnand_chip_name(mtd);
+
+		if (chip && chip[0]) {
+			snprintf(out, out_sz, "%s", chip);
+			return out;
 		}
 	}
 #endif

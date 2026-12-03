@@ -26,6 +26,7 @@
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/nand.h>
 #include <linux/mtd/spinand.h>
+#include <soc/airoha/airoha_pnand.h>
 #endif
 
 #include <failsafe/internal.h>
@@ -371,6 +372,20 @@ void sysinfo_handler(enum httpd_uri_handler_status status,
 
 #ifdef CONFIG_MTD
 #if IS_ENABLED(CONFIG_MTD_SPI_NAND)
+/* mtd->priv is only a struct nand_device for the generic SPI NAND driver. */
+static bool sysinfo_mtd_is_spinand(struct mtd_info *mtd)
+{
+	struct udevice *dev;
+
+	if (!mtd)
+		return false;
+
+	dev = mtd->dev;
+
+	return dev && dev->driver && dev->driver->name &&
+	       !strcmp(dev->driver->name, "spi_nand");
+}
+
 static const struct spinand_info *sysinfo_spinand_match_info(struct spinand_device *spinand)
 {
 	size_t i;
@@ -418,7 +433,8 @@ static const char *sysinfo_get_mtd_chip_model(struct mtd_info *mtd, char *out,
 #if IS_ENABLED(CONFIG_MTD_SPI_NAND)
 	/* SPI NAND: mtd->priv points to struct nand_device embedded in
 	 * struct spinand_device. */
-	if (mtd->type == MTD_NANDFLASH || mtd->type == MTD_MLCNANDFLASH) {
+	if ((mtd->type == MTD_NANDFLASH || mtd->type == MTD_MLCNANDFLASH) &&
+	    sysinfo_mtd_is_spinand(mtd)) {
 		struct spinand_device *spinand = mtd_to_spinand(mtd);
 		const struct spinand_manufacturer *manufacturer;
 		const struct spinand_info *info;
@@ -447,6 +463,19 @@ static const char *sysinfo_get_mtd_chip_model(struct mtd_info *mtd, char *out,
 				snprintf(out, out_sz, "%s", mname);
 				return out;
 			}
+		}
+	}
+#endif
+
+	/* Parallel NAND: the MTD name only carries the controller name
+	 * ("nand%d"), the driver knows the detected device table entry. */
+#if IS_ENABLED(CONFIG_AIROHA_PARALLEL_NAND)
+	if (mtd->type == MTD_NANDFLASH || mtd->type == MTD_MLCNANDFLASH) {
+		const char *chip = airoha_pnand_chip_name(mtd);
+
+		if (chip && chip[0]) {
+			snprintf(out, out_sz, "%s", chip);
+			return out;
 		}
 	}
 #endif
