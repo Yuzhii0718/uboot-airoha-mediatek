@@ -21,6 +21,10 @@
     var simgInfo = null;
     var simgBusy = false;
 
+    /* Last /simg/badblocks answer, kept so a recovered block can be taken
+     * out of the map without rescanning the whole chip. */
+    var simgBadData = null;
+
     function setStatus(message, isError) {
         var el = document.getElementById("simg_status");
         if (!el) return;
@@ -146,11 +150,15 @@
         var map = document.getElementById("simg_bad_map");
         var info = document.getElementById("simg_bad_info");
         var list = document.getElementById("simg_bad_list");
+        var status = document.getElementById("simg_bad_status");
+
+        simgBadData = null;
 
         if (result) result.style.display = "none";
         if (map) map.innerHTML = "";
         if (info) info.innerHTML = "";
         if (list) list.innerHTML = "";
+        if (status) status.textContent = "";
     }
 
     /*
@@ -190,6 +198,7 @@
             return;
         }
 
+        simgBadData = data;
         section.style.display = "";
         if (result) result.style.display = "";
 
@@ -218,8 +227,8 @@
             var cells = [];
             for (i = 0; i < data.blocks; i++) {
                 if (isBad[i]) {
-                    cells.push('<i class="bbcell bbcell-bad" title="' +
-                        badCellTitle(i, eraseSize) + '"></i>');
+                    cells.push('<i class="bbcell bbcell-bad" data-block="' + i +
+                        '" title="' + badCellTitle(i, eraseSize) + '"></i>');
                 } else {
                     cells.push('<i class="bbcell"></i>');
                 }
@@ -234,8 +243,9 @@
             var j;
 
             for (j = 0; j < shown; j++) {
-                chips.push('<span>#' + bad[j] + ' ' +
-                    toHex(bad[j] * eraseSize) + '</span>');
+                chips.push('<span class="bbchip" data-block="' + bad[j] +
+                    '">#' + bad[j] + ' ' + toHex(bad[j] * eraseSize) +
+                    '</span>');
             }
 
             if (data.truncated || bad.length > shown) {
@@ -256,6 +266,12 @@
 
         button.disabled = !!busy;
         button.textContent = busy ? t("simg.bad.scanning") : t("simg.bad.scan");
+    }
+
+    /* A force erase is not a scan: only take the button out of service. */
+    function badControlsBusy(busy) {
+        var button = document.getElementById("simg_btn_bad");
+        if (button) button.disabled = !!busy;
     }
 
     function fetchBadBlocks() {
@@ -285,6 +301,138 @@
                 badScanBusy(false);
             }
         });
+    }
+
+    /* ── Force erase of a false bad block ────────────────────────── */
+
+    function badStatus(message, isError) {
+        var el = document.getElementById("simg_bad_status");
+        if (!el) return;
+        el.textContent = message || "";
+        el.className = "settings-status" + (isError ? " red" : "");
+    }
+
+    /*
+     * Force-erase one block: the marker is not consulted, which is the
+     * point (a stale marker is what makes a good block unusable), so the
+     * erase clears it.  The server reads the marker back and tells whether
+     * the block really came back; that answer updates the cached scan, so
+     * the map does not have to be redrawn from a full chip scan.
+     */
+    function forceEraseBlock(index) {
+        var flash = currentFlash();
+        var eraseSize = (flash && flash.erasesize) || 0;
+        var offset = toHex(index * eraseSize);
+
+        if (simgBusy || !flash || !simgBadData) return;
+
+        if (!confirm(t("simg.bad.erase_confirm")
+                .replace("$1", index).replace("$2", offset))) {
+            return;
+        }
+
+        simgBusy = true;
+        badControlsBusy(true);
+        badStatus(t("simg.bad.erasing").replace("$1", index));
+
+        var formData = new FormData();
+        formData.append("block", String(index));
+        if (flash.name) formData.append("target", flash.name);
+
+        function finish() {
+            simgBusy = false;
+            badControlsBusy(false);
+        }
+
+        ajax({
+            url: "/simg/forceerase",
+            data: formData,
+            done: function (resp) {
+                var data = null;
+                var bad, pos;
+
+                try {
+                    data = JSON.parse(resp);
+                } catch (e) {
+                    data = null;
+                }
+
+                finish();
+
+                if (!data || !data.ok) {
+                    badStatus(t("simg.bad.erase_failed")
+                        .replace("$1", index), true);
+                    return;
+                }
+
+                if (data.bad_after) {
+                    badStatus(t("simg.bad.erase_still_bad")
+                        .replace("$1", index), true);
+                    return;
+                }
+
+                bad = simgBadData.bad || [];
+                pos = bad.indexOf(index);
+                if (pos >= 0) bad.splice(pos, 1);
+                simgBadData.bad_count = Math.max(0, (simgBadData.bad_count || 0) - 1);
+
+                renderBadBlocks(simgBadData);
+
+                /* The marker is gone either way, so the cell leaves the
+                 * map; the self test result says whether it can hold data
+                 * again or is damaged after all. */
+                if (data.verified) {
+                    badStatus(t("simg.bad.erase_ok")
+                        .replace("$1", index).replace("$2", offset));
+                } else if (data.verify === "skip") {
+                    badStatus(t("simg.bad.erase_skipped")
+                        .replace("$1", index).replace("$2", offset));
+                } else {
+                    badStatus(t("simg.bad.erase_unverified")
+                        .replace("$1", index)
+                        .replace("$2", t("simg.bad.verify." +
+                            (data.verify || ""), data.verify || "")), true);
+                }
+            },
+            fail: function (xhr) {
+                var payload = null;
+
+                try {
+                    payload = JSON.parse(xhr.responseText);
+                } catch (e) {
+                    payload = null;
+                }
+
+                finish();
+                badStatus(t("simg.bad.erase_failed").replace("$1", index) +
+                    (payload && payload.error ? " (" + payload.error + ")" : ""),
+                    true);
+            }
+        });
+    }
+
+    /* One delegated listener for the map cells and the chips below it: both
+     * carry the block index in data-block, so the map can be redrawn freely
+     * without rebinding anything. */
+    function bindBadMap() {
+        function onClick(evt) {
+            var node = evt.target;
+
+            while (node && node !== evt.currentTarget) {
+                if (node.dataset && node.dataset.block !== undefined) {
+                    var index = parseInt(node.dataset.block, 10);
+                    if (!isNaN(index)) forceEraseBlock(index);
+                    return;
+                }
+                node = node.parentNode;
+            }
+        }
+
+        var map = document.getElementById("simg_bad_map");
+        var list = document.getElementById("simg_bad_list");
+
+        if (map) map.addEventListener("click", onClick);
+        if (list) list.addEventListener("click", onClick);
     }
 
     /* Upload one chunk; resolves with the server JSON payload. */
@@ -392,6 +540,7 @@
          * of the chip is not something to do on every page load. */
         var badButton = document.getElementById("simg_btn_bad");
         if (badButton) badButton.addEventListener("click", fetchBadBlocks);
+        bindBadMap();
 
         var writeButton = document.getElementById("simg_btn_write");
         if (writeButton) writeButton.addEventListener("click", writeSimg);

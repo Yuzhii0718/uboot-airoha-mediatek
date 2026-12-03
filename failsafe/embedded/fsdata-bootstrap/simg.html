@@ -45,6 +45,7 @@
 						<section class="settings-section" id="simg_bad_section" style="display: none;">
 							<h2 class="settings-heading" data-i18n="simg.bad.title">Bad Block Map</h2>
 							<p data-i18n="simg.bad.hint">Every erase block of the chip, as the MTD layer sees it. A red block is bad: the writer skips it, so the bytes of the image that fall into it are lost.</p>
+							<p data-i18n="simg.bad.erase_hint">Click a red block (or a chip below) to force-erase it: a block that is only marked bad comes back good, a really damaged block stays bad.</p>
 							<div class="form-actions">
 								<button type="button" id="simg_btn_bad" class="button" data-i18n="simg.bad.scan">Scan bad blocks</button>
 							</div>
@@ -56,6 +57,7 @@
 									<span><i class="bbcell-bad"></i><span data-i18n="simg.bad.legend_bad">bad</span></span>
 								</div>
 								<div id="simg_bad_list" class="bbmap-list"></div>
+								<p id="simg_bad_status" class="settings-status"></p>
 							</div>
 						</section>
 

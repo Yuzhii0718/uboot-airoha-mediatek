@@ -2333,6 +2333,7 @@ body[data-page="404"] #m {
 .bbcell-bad {
     background: var(--danger);
     box-shadow: 0 0 0 1px rgba(var(--danger-rgb), 0.30);
+    cursor: pointer;
 }
 
 .bbcell-bad:hover {
@@ -2384,6 +2385,17 @@ body[data-page="404"] #m {
     background: var(--err-bg);
     border: 1px solid var(--err-border);
     border-radius: var(--radius-xs);
+}
+
+/* A chip is clickable as well as a cell: on a 4 KiB-block chip the cells
+ * are only a few pixels wide and hard to hit. */
+.bbmap-list span.bbchip {
+    cursor: pointer;
+}
+
+.bbmap-list span.bbchip:hover {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px rgba(var(--danger-rgb), 0.35);
 }
 
 .bbmap-list span.bbmap-more {

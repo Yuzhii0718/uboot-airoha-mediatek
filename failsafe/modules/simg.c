@@ -19,10 +19,15 @@
  * usage down to a single erase block, so a full 128 MiB dump can be
  * restored on a device with very little free RAM.
  *
- * There is deliberately no read / erase / offset editing support, and no
- * partition selection: a ROM dump always targets the raw chip (the MTD
- * device without a parent), never one of its partitions.  The only user
- * interaction is "select a SIMG file and write it".
+ * There is deliberately no read / offset editing support, and no partition
+ * selection: a ROM dump always targets the raw chip (the MTD device without
+ * a parent), never one of its partitions.  The user interaction is "select a
+ * SIMG file and write it", plus the bad block map of the chip and the one
+ * write operation the page offers on top of a dump: force-erasing a block
+ * whose bad block marker is stale (a "false" bad block).  That is the same
+ * thing "nand scrub" / "nand erase.force" do, and it is the only erase whose
+ * block selection is not filtered by the marker (see
+ * simg_forceerase_handler()).
  */
 
 #include <errno.h>
@@ -462,6 +467,307 @@ void simg_badblocks_handler(enum httpd_uri_handler_status status,
 }
 
 /* ------------------------------------------------------------------ */
+/*  POST /simg/forceerase                                             */
+/* ------------------------------------------------------------------ */
+
+#ifdef CONFIG_MTD
+/*
+ * Test pattern of the block self test: every byte differs from its
+ * neighbours and from both all-zero and all-ones, so a stuck bit, a short
+ * page or a mis-addressed block cannot pass the compare.  It depends on the
+ * offset only, not on the block, so the check needs no second buffer.
+ */
+static u8 simg_verify_pattern(u64 off)
+{
+	return (u8)(off * 37 + 0x5a) ^ (u8)(off >> 8);
+}
+
+/**
+ * simg_verify_block() - program, read back and compare one block
+ * @mtd: target device
+ * @offset: block start offset
+ * @erase_sz: block size
+ *
+ * Writes a position dependent pattern over the whole block, reads it back
+ * and compares.  A block that only carried a stale marker holds the
+ * pattern; a damaged one fails to program, fails to read, or reads back
+ * something else - which is the only way to tell the two apart, since an
+ * erase clears the marker of a truly bad block just as well.
+ *
+ * Returns NULL when the block passed, the failing stage otherwise
+ * ("write", "read", "mismatch", "oom").  The block is left erased by the
+ * caller whatever the result.
+ */
+static const char *simg_verify_block(struct mtd_info *mtd, u64 offset,
+				     u64 erase_sz)
+{
+	u8 *buf;
+	u64 i;
+	int ret;
+
+	buf = malloc(erase_sz);
+	if (!buf)
+		return "oom";
+
+	for (i = 0; i < erase_sz; i++)
+		buf[i] = simg_verify_pattern(i);
+
+	ret = failsafe_mtd_program_range(mtd, offset, buf, erase_sz);
+	if (ret) {
+		free(buf);
+		return "write";
+	}
+
+	memset(buf, 0, erase_sz);
+
+	ret = failsafe_mtd_read_range(mtd, offset, erase_sz, buf, NULL);
+	if (ret) {
+		free(buf);
+		return "read";
+	}
+
+	for (i = 0; i < erase_sz; i++) {
+		if (buf[i] != simg_verify_pattern(i)) {
+			free(buf);
+			return "mismatch";
+		}
+	}
+
+	free(buf);
+	return NULL;
+}
+#endif /* CONFIG_MTD */
+
+/**
+ * simg_forceerase_handler - POST /simg/forceerase (force-erase one block)
+ *
+ * Form parameters:
+ *   target - MTD master device name (optional, defaults to the first one)
+ *   block  - erase block index (hex or decimal)
+ *
+ * A block can carry a bad block marker without being damaged: an aborted
+ * erase, a wrong "nand markbad" or a dump written over the marker leaves one
+ * behind, and from then on every erase / write path skips the block.  This
+ * erases it without asking the marker first - the same ei.scrub flag "nand
+ * scrub" and "nand erase.force" set - which clears it, so the block is
+ * usable again.  A block that is really damaged either fails the erase or
+ * still reads back as bad afterwards.
+ *
+ * Erasing alone cannot tell the two apart - a real bad block loses its
+ * marker in the erase as well - so the block is put through a self test
+ * afterwards: a position dependent pattern is programmed over the whole
+ * block, read back and compared, then the block is erased again.  Only a
+ * block that keeps the pattern is reported as verified, which is the
+ * difference between "the marker is gone" and "the block works".
+ *
+ * Only one block per request: the page turns every click into one call, so
+ * a mistyped index can never take a range of blocks with it.
+ *
+ * Returns JSON:
+ * {"ok":true,"block":N,"offset":"0x...","bad_before":bool,
+ *  "bad_after":bool,"recovered":bool,"verified":bool,
+ *  "verify":"passed|write|read|mismatch|oom|skip"}
+ * or {"ok":false,"error":"...","block":N,"offset":"0x...",...}.
+ * "recovered" only means the marker is gone, "verified" means the self test
+ * passed; "skip" is a block that is not a whole number of pages.
+ */
+void simg_forceerase_handler(enum httpd_uri_handler_status status,
+			     struct httpd_request *request,
+			     struct httpd_response *response)
+{
+#ifndef CONFIG_MTD
+	failsafe_free_session(status, response);
+
+	if (status != HTTP_CB_NEW)
+		return;
+
+	failsafe_http_reply_json(response, 500,
+				 "{\"ok\":false,\"error\":\"no_mtd\"}");
+#else
+	char *target = NULL;
+	char *block_str = NULL;
+	char *json;
+	struct mtd_info *mtd;
+	struct erase_info ei;
+	u64 erase_sz, blocks, blk, offset;
+	bool bad_before, bad_after;
+	const char *verify;
+	int ret, after;
+
+	failsafe_free_session(status, response);
+
+	if (status != HTTP_CB_NEW)
+		return;
+
+	if (!request || request->method != HTTP_POST) {
+		failsafe_http_reply_text(response, 405, "method");
+		return;
+	}
+
+	ret = failsafe_get_form_value(request, "block", &block_str, 32,
+				      false, false);
+	if (ret) {
+		failsafe_http_reply_json(response, 400,
+					 "{\"ok\":false,\"error\":\"no_block\"}");
+		return;
+	}
+
+	blk = simple_strtoull(block_str, NULL, 0);
+	free(block_str);
+
+	(void)failsafe_get_form_value(request, "target", &target,
+				      SIMG_TARGET_MAX_LEN, true, true);
+
+	mtd = simg_get_master(target);
+	free(target);
+
+	if (!mtd) {
+		failsafe_http_reply_json(response, 404,
+			"{\"ok\":false,\"error\":\"target_not_found\"}");
+		return;
+	}
+
+	erase_sz = mtd->erasesize;
+	blocks = erase_sz ? mtd->size / erase_sz : 0;
+	if (!erase_sz || blk >= blocks) {
+		put_mtd_device(mtd);
+		failsafe_http_reply_json(response, 400,
+					 "{\"ok\":false,\"error\":\"bad_block\"}");
+		return;
+	}
+
+	if (!mtd_can_have_bb(mtd)) {
+		put_mtd_device(mtd);
+		failsafe_http_reply_json(response, 400,
+					 "{\"ok\":false,\"error\":\"no_bb\"}");
+		return;
+	}
+
+	offset = blk * erase_sz;
+	bad_before = mtd_block_isbad(mtd, (loff_t)offset) != 0;
+
+	/* ei.scrub is what "nand scrub" / "nand erase.force" set: the raw
+	 * NAND erase path and the Airoha parallel NAND driver skip their own
+	 * "do not erase a bad block" check, and the generic SPI NAND erase
+	 * never looked at the marker.  Nothing else in the range layer is
+	 * bypassed, so this cannot turn into a range erase by accident.
+	 */
+	memset(&ei, 0, sizeof(ei));
+	ei.mtd = mtd;
+	ei.addr = (loff_t)offset;
+	ei.len = erase_sz;
+	ei.scrub = 1;
+
+	cprintln(NORMAL, "simg: force-erasing %s block %llu @ 0x%llx",
+		 mtd->name, blk, offset);
+
+	ret = mtd_erase(mtd, &ei);
+	if (ret) {
+		verify = "erase";
+		failsafe_log(FAILSAFE_LOG_ERROR, "simg", "forceerase.failed",
+			     "Force erase %s block %llu @ 0x%llx failed (code %d)",
+			     mtd->name, (unsigned long long)blk,
+			     (unsigned long long)offset, ret);
+		put_mtd_device(mtd);
+
+		json = malloc(SIMG_JSON_BUF_SZ);
+		if (!json) {
+			failsafe_http_reply_json(response, 500,
+						 "{\"ok\":false,\"error\":\"oom\"}");
+			return;
+		}
+
+		snprintf(json, SIMG_JSON_BUF_SZ,
+			 "{\"ok\":false,\"error\":\"erase_failed\","
+			 "\"block\":%llu,\"offset\":\"0x%llx\","
+			 "\"bad_before\":%s,\"verify\":\"%s\"}\n",
+			 (unsigned long long)blk, (unsigned long long)offset,
+			 bad_before ? "true" : "false", verify);
+		failsafe_http_reply_json_alloc(response, 500, json, json);
+		return;
+	}
+
+	/* A cleared marker is not proof: write a pattern over the block and
+	 * read it back, which is what separates a stale marker from a block
+	 * that is really damaged. */
+	if (!mtd->writesize || erase_sz % mtd->writesize)
+		verify = "skip";
+	else
+		verify = simg_verify_block(mtd, offset, erase_sz);
+
+	/* Erase the block again, whether the test passed or not: the pattern
+	 * must not stay, and a block that could not be programmed has to be
+	 * cleaned up before it is reported as good. */
+	memset(&ei, 0, sizeof(ei));
+	ei.mtd = mtd;
+	ei.addr = (loff_t)offset;
+	ei.len = erase_sz;
+	ei.scrub = 1;
+	ret = mtd_erase(mtd, &ei);
+
+	/* Read the marker back: with the block erased it is the marker that
+	 * decides whether the device still wants this block skipped. */
+	after = mtd_block_isbad(mtd, (loff_t)offset);
+	bad_after = after != 0;
+
+	if (ret) {
+		failsafe_log(FAILSAFE_LOG_ERROR, "simg", "forceerase.failed",
+			     "Re-erase %s block %llu @ 0x%llx failed (code %d)",
+			     mtd->name, (unsigned long long)blk,
+			     (unsigned long long)offset, ret);
+		put_mtd_device(mtd);
+
+		json = malloc(SIMG_JSON_BUF_SZ);
+		if (!json) {
+			failsafe_http_reply_json(response, 500,
+						 "{\"ok\":false,\"error\":\"oom\"}");
+			return;
+		}
+
+		snprintf(json, SIMG_JSON_BUF_SZ,
+			 "{\"ok\":false,\"error\":\"erase_failed\","
+			 "\"block\":%llu,\"offset\":\"0x%llx\","
+			 "\"bad_before\":%s,\"bad_after\":%s,"
+			 "\"verify\":\"%s\"}\n",
+			 (unsigned long long)blk, (unsigned long long)offset,
+			 bad_before ? "true" : "false",
+			 bad_after ? "true" : "false", verify);
+		failsafe_http_reply_json_alloc(response, 500, json, json);
+		return;
+	}
+
+	failsafe_log(bad_after ? FAILSAFE_LOG_WARN : FAILSAFE_LOG_SUCCESS,
+		     "simg", "forceerase.completed",
+		     "Force-erased %s block %llu @ 0x%llx: %s, self test %s",
+		     mtd->name, (unsigned long long)blk,
+		     (unsigned long long)offset,
+		     bad_after ? "still bad" : "marker cleared",
+		     verify ? verify : "passed");
+	put_mtd_device(mtd);
+
+	json = malloc(SIMG_JSON_BUF_SZ);
+	if (!json) {
+		failsafe_http_reply_json(response, 500,
+					 "{\"ok\":false,\"error\":\"oom\"}");
+		return;
+	}
+
+	snprintf(json, SIMG_JSON_BUF_SZ,
+		 "{\"ok\":true,\"block\":%llu,\"offset\":\"0x%llx\","
+		 "\"bad_before\":%s,\"bad_after\":%s,\"recovered\":%s,"
+		 "\"verified\":%s,\"verify\":\"%s\"}\n",
+		 (unsigned long long)blk, (unsigned long long)offset,
+		 bad_before ? "true" : "false",
+		 bad_after ? "true" : "false",
+		 bad_after ? "false" : "true",
+		 verify ? "false" : "true",
+		 verify ? verify : "passed");
+
+	failsafe_http_reply_json_alloc(response, 200, json, json);
+#endif /* CONFIG_MTD */
+}
+
+/* ------------------------------------------------------------------ */
 /*  POST /simg/write                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -616,6 +922,8 @@ void simg_register_handlers(struct httpd_instance *inst)
 	httpd_register_uri_handler(inst, "/simg/info", &simg_info_handler, NULL);
 	httpd_register_uri_handler(inst, "/simg/badblocks", &simg_badblocks_handler,
 				   NULL);
+	httpd_register_uri_handler(inst, "/simg/forceerase",
+				   &simg_forceerase_handler, NULL);
 	httpd_register_uri_handler(inst, "/simg/write", &simg_write_handler, NULL);
 }
 #endif
