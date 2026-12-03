@@ -304,6 +304,14 @@ void theme_set_handler(enum httpd_uri_handler_status status,
 		ret = env_save();
 		if (ret)
 			goto out_free;
+		failsafe_log(FAILSAFE_LOG_SUCCESS, "theme", "appearance.updated",
+			     "Updated appearance: color=%s, mode=%s, dark variant=%s",
+			     env_get(THEME_COLOR_ENV) ?
+			     env_get(THEME_COLOR_ENV) : "default",
+			     env_get(THEME_MODE_ENV) ?
+			     env_get(THEME_MODE_ENV) : "default",
+			     env_get(THEME_DARK_VARIANT_ENV) ?
+			     env_get(THEME_DARK_VARIANT_ENV) : "standard");
 	}
 
 	free(color);
@@ -313,6 +321,13 @@ void theme_set_handler(enum httpd_uri_handler_status status,
 	return;
 
 out_free:
+	if (ret == -EINVAL)
+		failsafe_log(FAILSAFE_LOG_WARN, "theme", "appearance.rejected",
+			     "Theme update rejected (%s)",
+			     err ? err : "invalid value");
+	else
+		failsafe_log(FAILSAFE_LOG_ERROR, "theme", "appearance.save_failed",
+			     "Could not save theme settings (code %d)", ret);
 	free(color);
 	free(theme);
 	free(dark_variant);

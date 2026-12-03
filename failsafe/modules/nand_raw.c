@@ -17,6 +17,7 @@
 #include <linux/kernel.h>
 #include <linux/string.h>
 #include <mtd/mtd-abi.h>
+#include <failsafe/internal.h>
 #include <failsafe/nand_raw.h>
 
 #ifdef CONFIG_MTD
@@ -52,11 +53,22 @@ int nand_raw_read_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 		u64 page = page_start + i;
 		loff_t block_addr = page * mtd->writesize;
 		struct mtd_oob_ops ops;
+		int bad;
 
 		block_addr &= ~(loff_t)(esize - 1);
 
 		/* Bad block: report it as all-ones so the dump stays sized. */
-		if (mtd_block_isbad(mtd, block_addr)) {
+		bad = mtd_block_isbad(mtd, block_addr);
+		if (bad < 0) {
+			ret = bad;
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "read.badblock_check_failed",
+				     "Could not check block 0x%llx on %s (code %d)",
+				     (unsigned long long)block_addr, mtd->name,
+				     ret);
+			break;
+		}
+		if (bad) {
 			memset((u8 *)buf + offset, 0xff, rps);
 			offset += rps;
 			continue;
@@ -73,6 +85,10 @@ int nand_raw_read_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 		if (ret) {
 			printf("nand_raw_read: page %llu read failed (%d)\n",
 			       (unsigned long long)page, ret);
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "read.failed",
+				     "Read failed on %s page %llu (code %d)",
+				     mtd->name, (unsigned long long)page, ret);
 			break;
 		}
 
@@ -83,6 +99,12 @@ int nand_raw_read_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 			       (unsigned long long)page, ops.retlen,
 			       mtd->writesize, ops.oobretlen, mtd->oobsize);
 			ret = -EIO;
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "read.short",
+				     "Short read on %s page %llu (data=%zu/%u, oob=%zu/%u)",
+				     mtd->name, (unsigned long long)page,
+				     ops.retlen, mtd->writesize, ops.oobretlen,
+				     mtd->oobsize);
 			break;
 		}
 
@@ -127,11 +149,22 @@ int nand_raw_write_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 		u64 page = page_start + i;
 		loff_t block_addr = page * mtd->writesize;
 		struct mtd_oob_ops ops;
+		int bad;
 
 		block_addr &= ~(loff_t)(esize - 1);
 
 		/* Bad blocks are skipped, their payload is still consumed. */
-		if (mtd_block_isbad(mtd, block_addr)) {
+		bad = mtd_block_isbad(mtd, block_addr);
+		if (bad < 0) {
+			ret = bad;
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "write.badblock_check_failed",
+				     "Could not check block 0x%llx on %s (code %d)",
+				     (unsigned long long)block_addr, mtd->name,
+				     ret);
+			break;
+		}
+		if (bad) {
 			offset += rps;
 			continue;
 		}
@@ -147,6 +180,10 @@ int nand_raw_write_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 		if (ret) {
 			printf("nand_raw_write: page %llu write failed (%d)\n",
 			       (unsigned long long)page, ret);
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "write.failed",
+				     "Write failed on %s page %llu (code %d)",
+				     mtd->name, (unsigned long long)page, ret);
 			break;
 		}
 
@@ -157,6 +194,12 @@ int nand_raw_write_pages(struct mtd_info *mtd, u64 page_start, u64 page_count,
 			       (unsigned long long)page, ops.retlen,
 			       mtd->writesize, ops.oobretlen, mtd->oobsize);
 			ret = -EIO;
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "write.short",
+				     "Short write on %s page %llu (data=%zu/%u, oob=%zu/%u)",
+				     mtd->name, (unsigned long long)page,
+				     ops.retlen, mtd->writesize, ops.oobretlen,
+				     mtd->oobsize);
 			break;
 		}
 
@@ -196,8 +239,17 @@ int nand_raw_erase_blocks(struct mtd_info *mtd, u64 page_start, u64 page_count)
 	for (blk = start_byte; blk < end_byte; blk += esize) {
 		struct erase_info ei;
 		int ret;
+		int bad;
 
-		if (mtd_block_isbad(mtd, blk))
+		bad = mtd_block_isbad(mtd, blk);
+		if (bad < 0) {
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "erase.badblock_check_failed",
+				     "Could not check block 0x%llx on %s (code %d)",
+				     (unsigned long long)blk, mtd->name, bad);
+			return bad;
+		}
+		if (bad)
 			continue;
 
 		memset(&ei, 0, sizeof(ei));
@@ -209,6 +261,10 @@ int nand_raw_erase_blocks(struct mtd_info *mtd, u64 page_start, u64 page_count)
 		if (ret) {
 			printf("nand_raw_erase: block 0x%llx erase failed (%d)\n",
 			       (unsigned long long)blk, ret);
+			failsafe_log(FAILSAFE_LOG_ERROR, "nand_raw",
+				     "erase.failed",
+				     "Erase failed on %s block 0x%llx (code %d)",
+				     mtd->name, (unsigned long long)blk, ret);
 			return ret;
 		}
 	}

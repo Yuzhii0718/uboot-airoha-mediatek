@@ -253,6 +253,8 @@ static void failsafe_logs_clear_handler(enum httpd_uri_handler_status status,
 
 	failsafe_log_next = 0;
 	failsafe_log_count = 0;
+	failsafe_log(FAILSAFE_LOG_INFO, "logs", "events.cleared",
+		     "Event log cleared");
 	failsafe_http_reply_json(response, 200, "{\"ok\":true}");
 }
 

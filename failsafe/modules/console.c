@@ -452,7 +452,7 @@ void webconsole_exec_handler(enum httpd_uri_handler_status status,
 	ret = run_command(cmd, 0);
 	failsafe_log(ret ? FAILSAFE_LOG_WARN : FAILSAFE_LOG_INFO,
 		     "console", "command.completed",
-		     "Web console command completed (return %d)", ret);
+		     "ret=%d cmd=%s", ret, cmd);
 
 	/*
 	 * An abort request is normally consumed by the command's own
@@ -567,6 +567,11 @@ void webconsole_abort_handler(enum httpd_uri_handler_status status,
 		 */
 		webconsole_abort_now();
 	}
+	failsafe_log(aborted ? FAILSAFE_LOG_WARN : FAILSAFE_LOG_INFO,
+		     "console", aborted ? "command.abort_requested" :
+		     "command.abort_ignored",
+		     aborted ? "Abort requested for the active command" :
+		     "Abort requested with no active command");
 
 	json = malloc(64);
 	if (!json) {
@@ -620,6 +625,8 @@ void webconsole_clear_handler(enum httpd_uri_handler_status status,
 	}
 
 	console_record_reset();
+	failsafe_log(FAILSAFE_LOG_INFO, "console", "output.cleared",
+		     "Console output buffer cleared");
 
 	json = malloc(64);
 	if (!json) {
