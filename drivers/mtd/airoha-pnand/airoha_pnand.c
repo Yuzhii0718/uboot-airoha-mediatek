@@ -61,6 +61,8 @@
 #include <malloc.h>
 #include <mapmem.h>
 
+#include <soc/airoha/airoha_pnand.h>
+
 #include "airoha_spi_ecc.h"
 #include "airoha_spi_nand_flash.h"
 #include "airoha_spi_nfi.h"
@@ -69,6 +71,9 @@
 /* Register bases shared with spi_nfi.c and spi_ecc.c. */
 unsigned long airoha_nfi_base;
 unsigned long airoha_ecc_base;
+
+/* Sequence number of the MTD device name, "nand%d" like nand_register(). */
+static u32 airoha_pnand_idx;
 
 /* NFI block mode strap: bit 2 selects SPI mode, clear means parallel NAND. */
 #define AIROHA_NFI_SNF_NFI_CNFG		0x055c
@@ -97,6 +102,9 @@ struct airoha_pnand_priv {
 	struct udevice *dev;
 	struct mtd_info *mtd;
 	struct clk *clk;
+
+	/* Abstract MTD device name, "nand%d" (see airoha_pnand_probe()). */
+	char name[16];
 
 	/* page_size data followed by priv->fdm_bytes of raw FDM bytes */
 	u8 *pagebuf;
@@ -1072,10 +1080,16 @@ static int airoha_pnand_probe(struct udevice *dev)
 		return -ENOMEM;
 	}
 
-	/* struct mtd_info::name is a plain char * in U-Boot, the name comes from
-	 * the const device table (same assignment as nand_base.c does).
+	/* The MTD device is named after the controller, not after the chip:
+	 * the name is what partitions are attached to and what the shell
+	 * shows, so it must not change with the soldered device.  "nand%d"
+	 * is what nand_register() gives a raw NAND chip.  The model from the
+	 * device table stays available through airoha_pnand_chip_name(),
+	 * see <soc/airoha/airoha_pnand.h>.
 	 */
-	mtd->name = (char *)priv->info.ptr_name;
+	snprintf(priv->name, sizeof(priv->name), "nand%u",
+		 airoha_pnand_idx++);
+	mtd->name = priv->name;
 	mtd->dev = dev;
 	mtd->priv = priv;
 	mtd->type = MTD_NANDFLASH;
@@ -1120,6 +1134,26 @@ static int airoha_pnand_probe(struct udevice *dev)
 		 mtd->oobavail, mtd->oobsize);
 
 	return 0;
+}
+
+const char *airoha_pnand_chip_name(const struct mtd_info *mtd)
+{
+	const struct airoha_pnand_priv *priv;
+	const struct udevice *dev;
+
+	if (!mtd)
+		return NULL;
+
+	dev = mtd->dev;
+	if (!dev || !dev->driver || !dev->driver->name ||
+	    strcmp(dev->driver->name, "airoha-pnand"))
+		return NULL;
+
+	priv = mtd->priv;
+	if (!priv || !priv->info.ptr_name)
+		return NULL;
+
+	return priv->info.ptr_name;
 }
 
 static const struct udevice_id airoha_pnand_ids[] = {
