@@ -14,6 +14,8 @@
     const SETTINGS_STATUS_ID = "settings_status";
     const ACCENT_HOST_ID = "settings_accent_host";
     const BTNCHK_KEY_ID = "set_btnchk_key";
+    const BTNCHK_KEY_ENV = "btnchk_key";
+    const BTNCHK_DISABLED_VALUE = "none";
     const BTNCHK_OPTIONS_ID = "set_btnchk_options";
     const BTNCHK_DISCOVERY_STATUS_ID = "set_btnchk_discovery_status";
     const BTNCHK_MAX_KEYS = 8;
@@ -184,13 +186,15 @@
                 uniqueLabels.push(normalized);
             }
 
+            const rawValue = (input.value || "").trim();
+            const disabled = rawValue.toLowerCase() === BTNCHK_DISABLED_VALUE;
             const configured = new Map();
-            for (const value of (input.value || "").split(",")) {
+            for (const value of (disabled ? "" : rawValue).split(",")) {
                 const label = value.trim();
                 if (label && !configured.has(label.toLowerCase()))
                     configured.set(label.toLowerCase(), label);
             }
-            const usingDefaults = configured.size === 0;
+            const usingDefaults = !disabled && configured.size === 0;
             const defaultKeys = new Set(BTNCHK_DEFAULT_KEYS.map((label) =>
                 label.toLowerCase()));
             const selected = usingDefaults
@@ -255,6 +259,9 @@
                 options.appendChild(item);
             }
 
+            if (disabled)
+                setBtnchkDiscoveryStatus(t("settings.btnchk.disabled",
+                    "Button checking is disabled (btnchk_key=none)."));
             options.hidden = false;
             input.hidden = true;
             if (label) label.removeAttribute("for");
@@ -406,7 +413,9 @@
 
     async function saveSetting(name, value, previousValue) {
         if (value === previousValue) return false;
-        if (value === "")
+        if (name === BTNCHK_KEY_ENV && value === "")
+            await postEnvSet(name, BTNCHK_DISABLED_VALUE);
+        else if (value === "")
             await postEnvUnset(name);
         else
             await postEnvSet(name, value);
