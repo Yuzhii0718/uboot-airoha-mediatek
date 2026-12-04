@@ -36,6 +36,12 @@
 #endif
 #include <failsafe/helpers.h>
 
+#ifdef CONFIG_BUTTON
+#include <button.h>
+#include <dm.h>
+#include <dm/uclass.h>
+#endif
+
 /*
  * SoC model reporting is available on Airoha (read from the NP-SCU
  * registers), EcoNet (read from the NP-SCU / CHIP-SCU / eFuse registers)
@@ -726,6 +732,125 @@ void atfversion_handler(enum httpd_uri_handler_status status,
 }
 
 /* ------------------------------------------------------------------ */
+/*  Button labels (button uclass enumeration)                          */
+/* ------------------------------------------------------------------ */
+
+#ifdef CONFIG_BUTTON
+#define SYSINFO_BUTTON_LABEL_MAX 128
+#define SYSINFO_BUTTONS_JSON_MAX 16384
+
+static bool sysinfo_button_label_valid(const char *label, size_t *len)
+{
+	size_t label_len;
+
+	if (!label || !label[0])
+		return false;
+
+	label_len = strnlen(label, SYSINFO_BUTTON_LABEL_MAX);
+	if (!label_len || label_len >= SYSINFO_BUTTON_LABEL_MAX ||
+	    strchr(label, ','))
+		return false;
+
+	*len = label_len;
+	return true;
+}
+
+static size_t sysinfo_buttons_json_size(void)
+{
+	struct udevice *dev;
+	struct uclass *uc;
+	size_t size = 3;
+
+	uclass_id_foreach_dev(UCLASS_BUTTON, dev, uc) {
+		struct button_uc_plat *plat = dev_get_uclass_plat(dev);
+		size_t label_len;
+
+		if (!plat ||
+		    !sysinfo_button_label_valid(plat->label, &label_len))
+			continue;
+		if (size > SYSINFO_BUTTONS_JSON_MAX - label_len * 6 - 3)
+			return 0;
+		size += label_len * 6 + 3;
+	}
+
+	return size;
+}
+#endif
+
+void sysinfo_buttons_handler(enum httpd_uri_handler_status status,
+	struct httpd_request *request,
+	struct httpd_response *response)
+{
+	if (status == HTTP_CB_CLOSED) {
+		failsafe_free_session(status, response);
+		return;
+	}
+
+	if (status != HTTP_CB_NEW)
+		return;
+
+	if (!request || request->method != HTTP_GET) {
+		failsafe_http_reply_text(response, 405, "method");
+		return;
+	}
+
+#ifdef CONFIG_BUTTON
+	{
+		struct udevice *dev;
+		struct uclass *uc;
+		size_t capacity = sysinfo_buttons_json_size();
+		size_t used = 1;
+		bool first = true;
+		char *out;
+
+		if (!capacity) {
+			failsafe_http_reply_text(response, 500,
+						 "too many buttons");
+			return;
+		}
+
+		out = malloc(capacity);
+		if (!out) {
+			failsafe_http_reply_text(response, 500,
+						 "alloc failed");
+			return;
+		}
+
+		out[0] = '[';
+		uclass_id_foreach_dev(UCLASS_BUTTON, dev, uc) {
+			struct button_uc_plat *plat = dev_get_uclass_plat(dev);
+			char escaped[SYSINFO_BUTTON_LABEL_MAX * 6 + 1];
+			size_t label_len;
+			int n;
+
+			if (!plat ||
+			    !sysinfo_button_label_valid(plat->label,
+							&label_len))
+				continue;
+
+			json_escape(escaped, sizeof(escaped), plat->label);
+			n = snprintf(out + used, capacity - used, "%s\"%s\"",
+				     first ? "" : ",", escaped);
+			if (n < 0 || (size_t)n >= capacity - used) {
+				free(out);
+				failsafe_http_reply_text(response, 500,
+							 "format failed");
+				return;
+			}
+			used += n;
+			first = false;
+		}
+		out[used++] = ']';
+		out[used] = '\0';
+
+		failsafe_http_reply_json_alloc(response, 200, out, out);
+	}
+#else
+	failsafe_http_reply_json(response, 200, "[]");
+#endif
+}
+
+/* ------------------------------------------------------------------ */
 /*  Public registration function                                       */
 /* ------------------------------------------------------------------ */
 
@@ -733,5 +858,6 @@ void sysinfo_register_handlers(struct httpd_instance *inst)
 {
 	httpd_register_uri_handler(inst, "/sysinfo", &sysinfo_handler, NULL);
 	httpd_register_uri_handler(inst, "/sysinfo/nand", &sysinfo_nand_handler, NULL);
+	httpd_register_uri_handler(inst, "/sysinfo/buttons", &sysinfo_buttons_handler, NULL);
 	httpd_register_uri_handler(inst, "/atfversion", &atfversion_handler, NULL);
 }

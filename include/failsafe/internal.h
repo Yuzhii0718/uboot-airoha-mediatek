@@ -194,6 +194,9 @@ void sysinfo_handler(enum httpd_uri_handler_status status,
 void sysinfo_nand_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
 	struct httpd_response *response);
+void sysinfo_buttons_handler(enum httpd_uri_handler_status status,
+	struct httpd_request *request,
+	struct httpd_response *response);
 void atfversion_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
 	struct httpd_response *response);
