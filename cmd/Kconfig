@@ -3262,7 +3262,7 @@ config CMD_BTNCHK
 
 	  Environment variables:
 	    btnchk_key   - comma-separated button uclass labels
-	                  (default: reset,wps,mesh)
+	                  (default: reset,wps,mesh; 'none' disables button checking)
 	    btnchk_gpio  - comma-separated GPIO names for direct GPIO access
 	                  (supports '!' for active-low toggle)
 
