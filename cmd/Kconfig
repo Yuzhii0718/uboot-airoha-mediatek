@@ -3261,7 +3261,8 @@ config CMD_BTNCHK
 	  at boot. If any key is held for 4 seconds, it runs httpd (web failsafe mode).
 
 	  Environment variables:
-	    btnchk_key   - comma-separated button uclass labels (default: reset)
+	    btnchk_key   - comma-separated button uclass labels
+	                  (default: reset,wps,mesh)
 	    btnchk_gpio  - comma-separated GPIO names for direct GPIO access
 	                  (supports '!' for active-low toggle)
 

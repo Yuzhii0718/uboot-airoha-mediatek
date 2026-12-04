@@ -235,7 +235,7 @@ static int btnchk_show_help(void)
 	printf("Environment variables:\n");
 	printf("  btnchk_key   Comma-separated button labels (button uclass labels).\n");
 	printf("              Example: setenv btnchk_key 'wps,wps1'\n");
-	printf("              Default: wps,mesh,wps1,wps2,wpsx\n");
+	printf("              Default: reset,wps,mesh\n");
 	printf("\n");
 	printf("  btnchk_gpio  Comma-separated GPIO names resolved by dm_gpio_lookup_name().\n");
 	printf("              Supports optional prefixes: gpio / pio\n");
@@ -334,7 +334,7 @@ static int do_btnchk(struct cmd_tbl *cmdtp, int flag, int argc,
 	 */
 	key_env = env_get("btnchk_key");
 	if (!key_env)
-		key_env = "wps,mesh,wps1,wps2,wpsx";
+		key_env = "reset,wps,mesh";
 
 	gpio_label = env_get("btnchk_gpio");
 
@@ -490,6 +490,6 @@ U_BOOT_CMD(
 	"Button check",
 	"[help|-h|--help]\n"
 	"    - check button/GPIO press state\n"
-	"      env btnchk_key : comma-separated button labels, default wps,mesh,wps1,wps2,wpsx\n"
+	"      env btnchk_key : comma-separated button labels, default reset,wps,mesh\n"
 	"      env btnchk_gpio: comma-separated GPIO names for direct GPIO check"
 );
