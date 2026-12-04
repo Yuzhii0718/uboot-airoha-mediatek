@@ -1649,13 +1649,15 @@ html[data-theme="dark"] .console-output {
     overflow-wrap: anywhere;
 }
 
-.telnet-settings {
+.telnet-settings,
+.btnchk-settings {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
 }
 
-.telnet-setting-card {
+.telnet-setting-card,
+.btnchk-setting-card {
     align-content: start;
     min-width: 0;
     padding: 14px;
@@ -1665,16 +1667,67 @@ html[data-theme="dark"] .console-output {
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-.telnet-setting-card label {
+.telnet-setting-card label,
+.btnchk-setting-card label {
     margin-top: 0;
 }
 
-.telnet-setting-card.setting-field {
+.telnet-setting-card.setting-field,
+.btnchk-setting-card.setting-field {
     grid-template-columns: minmax(0, 1fr);
 }
 
-.telnet-setting-card.setting-field .setting-switch {
+.telnet-setting-card.setting-field .setting-switch,
+.btnchk-setting-card.setting-field .setting-switch {
     grid-column: 1;
+}
+
+.btnchk-setting-card-wide {
+    grid-column: 1 / -1;
+}
+
+.btnchk-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+}
+
+.btnchk-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.btnchk-option input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary);
+}
+
+.btnchk-option span {
+    overflow-wrap: anywhere;
+}
+
+.btnchk-option-note {
+    margin-left: 4px;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.btnchk-discovery-status {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.78rem;
 }
 
 .setting-switch {
@@ -2801,8 +2854,13 @@ body[data-page="settings"] .upload-hero {
 }
 
 @media (max-width: 600px) {
-    .telnet-settings {
+    .telnet-settings,
+    .btnchk-settings {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .btnchk-setting-card-wide {
+        grid-column: 1;
     }
 
     .setting-field,

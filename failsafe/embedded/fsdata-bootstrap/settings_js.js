@@ -13,6 +13,12 @@
 
     const SETTINGS_STATUS_ID = "settings_status";
     const ACCENT_HOST_ID = "settings_accent_host";
+    const BTNCHK_KEY_ID = "set_btnchk_key";
+    const BTNCHK_OPTIONS_ID = "set_btnchk_options";
+    const BTNCHK_DISCOVERY_STATUS_ID = "set_btnchk_discovery_status";
+    const BTNCHK_MAX_KEYS = 8;
+    /* Keep in sync with the fallback in cmd/btnchk.c. */
+    const BTNCHK_DEFAULT_KEYS = ["reset", "wps", "mesh"];
 
     let lastEnvSnapshot = {};
 
@@ -128,6 +134,138 @@
         }
     }
 
+    function setBtnchkDiscoveryStatus(message) {
+        const status = document.getElementById(BTNCHK_DISCOVERY_STATUS_ID);
+        if (!status) return;
+        status.textContent = message || "";
+        status.hidden = !message;
+    }
+
+    function syncBtnchkKey(input, options) {
+        input.value = Array.from(options.querySelectorAll(
+            'input[type="checkbox"]:checked'))
+            .map((checkbox) => checkbox.value)
+            .join(",");
+    }
+
+    async function populateBtnchkButtons() {
+        const input = document.getElementById(BTNCHK_KEY_ID);
+        const options = document.getElementById(BTNCHK_OPTIONS_ID);
+        const label = document.getElementById("set_btnchk_key_label");
+        if (!input || !options) return;
+
+        options.hidden = true;
+        options.replaceChildren();
+        input.hidden = false;
+        if (label) label.htmlFor = BTNCHK_KEY_ID;
+        setBtnchkDiscoveryStatus("");
+
+        try {
+            const response = await fetch("/sysinfo/buttons", {
+                method: "GET",
+                cache: "no-store"
+            });
+            if (!response.ok)
+                throw new Error("HTTP " + response.status);
+
+            const labels = await response.json();
+            if (!Array.isArray(labels) ||
+                labels.some((label) => typeof label !== "string"))
+                throw new Error("Invalid button list");
+
+            const uniqueLabels = [];
+            const seen = new Set();
+            for (const label of labels) {
+                const normalized = label.trim();
+                const key = normalized.toLowerCase();
+                if (!normalized || normalized.includes(",") || seen.has(key))
+                    continue;
+                seen.add(key);
+                uniqueLabels.push(normalized);
+            }
+
+            const configured = new Map();
+            for (const value of (input.value || "").split(",")) {
+                const label = value.trim();
+                if (label && !configured.has(label.toLowerCase()))
+                    configured.set(label.toLowerCase(), label);
+            }
+            const usingDefaults = configured.size === 0;
+            const defaultKeys = new Set(BTNCHK_DEFAULT_KEYS.map((label) =>
+                label.toLowerCase()));
+            const selected = usingDefaults
+                ? new Map(BTNCHK_DEFAULT_KEYS.map((label) =>
+                    [label.toLowerCase(), label]))
+                : new Map(configured);
+
+            const available = new Set(uniqueLabels.map((label) =>
+                label.toLowerCase()));
+            const savedOnly = Array.from(configured.values()).filter((label) =>
+                !available.has(label.toLowerCase()));
+            const defaultExtras = usingDefaults
+                ? BTNCHK_DEFAULT_KEYS.filter((label) =>
+                    !available.has(label.toLowerCase()) &&
+                    !configured.has(label.toLowerCase()))
+                : [];
+            const allLabels = uniqueLabels.concat(savedOnly, defaultExtras);
+
+            if (!allLabels.length) {
+                setBtnchkDiscoveryStatus(
+                    t("settings.btnchk.discovery_empty",
+                        "No device-tree buttons found. Enter labels manually."));
+                return;
+            }
+
+            for (const label of allLabels) {
+                const item = document.createElement("label");
+                item.className = "btnchk-option";
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.value = label;
+                checkbox.checked = selected.has(label.toLowerCase());
+                checkbox.addEventListener("change", () => {
+                    if (checkbox.checked) {
+                        const checked = Array.from(options.querySelectorAll(
+                            'input[type="checkbox"]:checked'));
+                        if (checked.length > BTNCHK_MAX_KEYS) {
+                            checkbox.checked = false;
+                            setBtnchkDiscoveryStatus(t(
+                                "settings.btnchk.max_keys",
+                                "Select up to 8 buttons."));
+                            return;
+                        }
+                    }
+                    setBtnchkDiscoveryStatus("");
+                    syncBtnchkKey(input, options);
+                });
+                const text = document.createElement("span");
+                text.textContent = label;
+                let note = null;
+                if (savedOnly.includes(label))
+                    note = t("settings.btnchk.saved", "(saved)");
+                else if (usingDefaults && defaultKeys.has(label.toLowerCase()))
+                    note = t("settings.btnchk.default", "(default)");
+                if (note) {
+                    const mark = document.createElement("span");
+                    mark.className = "btnchk-option-note";
+                    mark.textContent = note;
+                    text.appendChild(mark);
+                }
+                item.append(checkbox, text);
+                options.appendChild(item);
+            }
+
+            options.hidden = false;
+            input.hidden = true;
+            if (label) label.removeAttribute("for");
+        } catch (error) {
+            setBtnchkDiscoveryStatus(
+                t("settings.btnchk.discovery_error",
+                    "Button discovery failed; enter labels manually.") +
+                " " + (error && error.message ? error.message : String(error)));
+        }
+    }
+
     function bindDarkVariantControl() {
         const select = document.getElementById("settings_dark_variant");
         if (!select || select.dataset.bound === "1") return;
@@ -238,6 +376,7 @@
             const text = await response.text();
             const envMap = parseEnvList(text);
             applyCurrentValues(envMap);
+            await populateBtnchkButtons();
             lastEnvSnapshot = snapshotCurrentValues();
             setStatus(t("env.status.ready", "Ready."));
         } catch (error) {
