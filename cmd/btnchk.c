@@ -328,12 +328,12 @@ static int do_btnchk(struct cmd_tbl *cmdtp, int flag, int argc,
 	gpio_power_clr();
 
 	/*
-	 * Default to WPS-family buttons.  The reset key is deliberately
-	 * excluded: on Airoha platforms it is claimed by the BootROM
-	 * emergency upgrade flow, so it must not trigger the failsafe.
+	 * Fall back to the device default when the variable is unset or empty,
+	 * matching the Web settings page (which removes the variable when no
+	 * button is selected).
 	 */
 	key_env = env_get("btnchk_key");
-	if (!key_env)
+	if (!key_env || !*key_env)
 		key_env = "reset,wps,mesh";
 
 	gpio_label = env_get("btnchk_gpio");
