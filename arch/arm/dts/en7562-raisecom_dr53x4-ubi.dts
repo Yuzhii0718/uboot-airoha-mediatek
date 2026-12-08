@@ -6,8 +6,8 @@
 #include "en7523.dtsi"
 
 / {
-	model = "Raisecom DR5374";
-	compatible = "raisecom,dr5374", "airoha,en7523";
+	model = "Raisecom DR53X4 (UBI)";
+	compatible = "raisecom,dr5364", "raisecom,dr5374", "airoha,en7523";
 
 	aliases {
 		serial0 = &uart1;
@@ -104,14 +104,13 @@
 		#size-cells = <1>;
 
 		partition@0 {
-			label = "u-boot";
-			reg = <0x000000 0x080000>;
+			label = "bl2";
+			reg = <0x0 0x20000>;
 		};
 
-		partition@80000 {
+		partition@20000 {
 			label = "ubi";
-			compatible = "linux,ubi";
-			reg = <0x080000 0x000000>;
+			reg = <0x20000 0x000000>;
 		};
 	};
 };

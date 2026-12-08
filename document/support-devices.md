@@ -12,6 +12,7 @@
 | EN7529 | evb |
 | EN7562 | evb |
 | EN7562 | fiberhome_sr1041f-ubi |
+| EN7562 | raisecom_dr53x4-ubi |
 | AN7552 | evb |
 | AN7563 | evb |
 | AN7563 | evb-ubi |
