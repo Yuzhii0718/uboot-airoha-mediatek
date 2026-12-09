@@ -6,6 +6,7 @@
 
 #include <asm/global_data.h>
 
+#include <boot_mode.h>
 #include <command.h>
 #include <env.h>
 #include <env_internal.h>
@@ -37,6 +38,32 @@ DECLARE_GLOBAL_DATA_PTR;
 #else
 #define ENV_UBI_VOLUME_REDUND "invalid"
 #endif
+
+/*
+ * Creating the volumes the environment uses writes to the flash.  That is
+ * how a boot from the flash repairs a device whose volume table does not have
+ * them yet, and it is the state in which the default environment falls back
+ * to formatting the partition (see the ubi_format variable in defenvs/).
+ *
+ * A session that came over the console lives in DRAM only and must not
+ * rewrite the volume table on its own: the flash may hold data this session
+ * did not write, and a device whose UBI device is intact but has no
+ * environment volume would otherwise be "repaired" behind the user's back.
+ * Creating the volumes stays available where it is asked for by name - the
+ * "ubi create" command, and env_ubi_volumes_create() for the Web failsafe
+ * rebuild.
+ */
+static bool env_ubi_create_allowed(void)
+{
+#if IS_ENABLED(CONFIG_BOOT_MODE)
+	if (boot_mode_get() == BOOT_MODE_RAM) {
+		printf("\n** RAM boot: leaving the UBI volumes untouched **\n");
+		return false;
+	}
+#endif
+
+	return true;
+}
 
 #ifdef CONFIG_ENV_REDUNDANT
 static int env_ubi_save(void)
@@ -280,13 +307,18 @@ int env_ubi_extra_volume_names(char *names, size_t sz)
  * gd->env_valid points at, and that is the redundant one while the primary
  * copy is the valid one - a device whose second volume was never created
  * therefore fails its first save with "Volume <redund> not found".
- * env_ubi_load() makes the same two calls unconditionally.
+ * env_ubi_load() makes the same two calls, when it is allowed to.
  *
  * Note that the volumes are created here even when
  * CONFIG_ENV_UBI_VOLUME_CREATE is off: that option decides whether the
  * *boot* path may format a device that has no environment, while a caller
  * that has just erased the UBI device knows the environment is gone and
  * wants it back.
+ *
+ * The RAM session check of env_ubi_load() is deliberately not applied here:
+ * this function is called by the Web failsafe after it has rebuilt the UBI
+ * device, which is exactly the case in which the caller wants the volumes
+ * back - and it has been asked for explicitly.
  *
  * Returns 0 when an environment volume is usable, -ENODEV otherwise.
  */
@@ -341,7 +373,8 @@ static int env_ubi_load(void)
 		return -EIO;
 	}
 
-	if (IS_ENABLED(CONFIG_ENV_UBI_VOLUME_CREATE)) {
+	if (IS_ENABLED(CONFIG_ENV_UBI_VOLUME_CREATE) &&
+	    env_ubi_create_allowed()) {
 		create1_fail = env_ubi_volume_create(CONFIG_ENV_UBI_VOLUME);
 		create2_fail = env_ubi_volume_create(CONFIG_ENV_UBI_VOLUME_REDUND);
 		if (create1_fail && create2_fail) {
@@ -397,7 +430,8 @@ static int env_ubi_load(void)
 		return -EIO;
 	}
 
-	if (IS_ENABLED(CONFIG_ENV_UBI_VOLUME_CREATE)) {
+	if (IS_ENABLED(CONFIG_ENV_UBI_VOLUME_CREATE) &&
+	    env_ubi_create_allowed()) {
 		if (env_ubi_volume_create(CONFIG_ENV_UBI_VOLUME)) {
 			env_set_default(NULL, 0);
 			return -ENODEV;
