@@ -18,6 +18,13 @@
  * stays "unknown" instead of guessing.  U-Boot reports it on the console on
  * every boot, and the Web failsafe warns about a volatile session - see
  * common/boot_mode.c.
+ *
+ * The answer is also published as the environment variable 'boot_source'
+ * ("ram", "flash" or "unknown") at the end of the boot, because the default
+ * environment cannot call boot_mode_get(): it uses it to keep the automatic
+ * repairs of the flash - creating the UBI volumes it expects and formatting
+ * the partition when that fails - away from a volatile session.  That
+ * variable is a report, while 'boot_mode' below is the override.
  */
 
 #ifndef _BOOT_MODE_H_

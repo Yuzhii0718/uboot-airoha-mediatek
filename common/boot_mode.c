@@ -167,10 +167,19 @@ void boot_mode_print(void)
  * Last-stage init is what board_r.c already calls for exactly this kind of
  * report - it is the hook that replaced the board specific weak functions in
  * the generic init sequence - so nothing has to be added there.
+ *
+ * The answer is published as 'boot_source' as well, because the default
+ * environment cannot call boot_mode_get(): its scripts create the UBI
+ * volumes they are missing and format the partition when that fails (see
+ * defenvs/), which a volatile session must not do on its own.
+ * 'boot_mode' cannot carry the answer because it is the override.
  */
 static int boot_mode_report(void)
 {
+	enum boot_mode mode = boot_mode_get();
+
 	boot_mode_print();
+	env_set("boot_source", boot_mode_name(mode));
 
 	return 0;
 }
