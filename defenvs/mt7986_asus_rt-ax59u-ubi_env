@@ -51,7 +51,7 @@ snand_write_bl2=mtd erase bl2 && mtd write bl2 $loadaddr
 ubi_create_factory=ubi check factory || ubi create factory 0x7f000 static || run ubi_format
 ubi_create_fip=ubi check fip || ubi create fip 0x100000 static || run ubi_format
 ubi_create_env=ubi check ubootenv || ubi create ubootenv 0x1f000 dynamic ; ubi check ubootenv2 || ubi create ubootenv2 0x1f000 dynamic
-ubi_format=ubi detach ; mtd erase ubi && ubi part ubi ; reset
+ubi_format=if test "${boot_source}" = "ram" ; then echo "RAM boot: UBI partition not formatted" ; else ubi detach ; mtd erase ubi && ubi part ubi ; reset ; fi
 ubi_prepare_rootfs=if ubi check rootfs_data ; then else if env exists rootfs_data_max ; then ubi create rootfs_data $rootfs_data_max dynamic || ubi create rootfs_data - dynamic ; else ubi create rootfs_data - dynamic ; fi ; fi
 ubi_read_production=ubi read $loadaddr fit && iminfo $loadaddr && run ubi_prepare_rootfs
 ubi_read_recovery=ubi check recovery && ubi read $loadaddr recovery
@@ -59,6 +59,6 @@ ubi_remove_rootfs=ubi check rootfs_data && ubi remove rootfs_data
 ubi_write_fip=run ubi_remove_rootfs ; ubi check fip && ubi remove fip ; ubi create fip $filesize static && ubi write $loadaddr fip $filesize
 ubi_write_production=ubi check fit && ubi remove fit ; run ubi_remove_rootfs ; ubi create fit $filesize dynamic && ubi write $loadaddr fit $filesize
 ubi_write_recovery=ubi check recovery && ubi remove recovery ; run ubi_remove_rootfs ; ubi create recovery $filesize dynamic && ubi write $loadaddr recovery $filesize
-_init_env=setenv _init_env ; run ubi_create_env ; setenv filesize ; saveenv ; saveenv
+_init_env=if test "${boot_source}" = "ram" ; then echo "RAM boot: UBI volumes left untouched" ; else setenv _init_env ; run ubi_create_env ; setenv filesize ; saveenv ; saveenv ; fi
 _firstboot=setenv _firstboot ; run ubi_create_fip ; run ubi_create_factory ; run ethaddr_factory ; run _switch_to_menu ; run _init_env ; bootmenu
 _switch_to_menu=setenv _switch_to_menu ; setenv bootdelay 3 ; setenv bootmenu_delay 3 ; setenv bootmenu_0 $bootmenu_0d ; setenv bootmenu_0d
