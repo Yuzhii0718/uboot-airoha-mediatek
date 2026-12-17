@@ -61,6 +61,13 @@ def extract_bl31_info(analyzed_info):
     standalone_version_seen = False
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
+        if m:
+            version = m.group(1)
+            version_raw = s
+            continue
+
         # Classic combined format: v2.1(release):<commit> or v2.3():<commit>
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
         if m:
@@ -143,6 +150,16 @@ def extract_bl2_info(analyzed_info):
     extra_info = None
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)', s)
+        if m:
+            version = m.group(1)
+            if m.group(2):
+                extra_info = m.group(2).strip()
+            if m.group(3):
+                commit = m.group(3)
+            continue
+
         # Classic: v2.3():abc or v2.1(release):commit
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)?', s)
         if m:
@@ -184,7 +201,7 @@ def extract_bl2_info(analyzed_info):
     dramc_ver = None
     dram_type_strs = []
     for _, s in dram_strs:
-        if 'DRAMC' in s and 'V' in s:
+        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
             if dramc_ver is None:
                 dramc_ver = s
         elif 'dram_type' in s:

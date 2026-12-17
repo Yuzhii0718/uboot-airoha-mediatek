@@ -208,7 +208,7 @@ def analyze_struct(data, filename):
         r'\[Dramc\]', r'PCDDR', r'DDR\d+', r'Not support this DDR',
         r'dram r/w error', r'MPLL', r'bus2dram',
         r'Package ID', r'Unknow',
-        r'DDR\d+\s+reserved',
+        r'DDR\d+\s+reserved', r'DRAMC\s+OPENSOURCE',
     ]
     results['dram_strings'] = find_strings(data, dram_pats)
 
@@ -270,7 +270,7 @@ def analyze_lzma(data, filename, opt_hdr):
             r'\[Dramc\]', r'PCDDR', r'DDR\d+', r'Not support this DDR',
             r'dram r/w error', r'MPLL', r'bus2dram',
             r'Package ID', r'Unknow', r'DDR\d+\s+reserved',
-            r'SSC MPLL', r'data_rate',
+            r'SSC MPLL', r'data_rate', r'DRAMC\s+OPENSOURCE',
         ]
         results['dram_strings'] = find_strings(bl22_dec, dram_pats)
     else:
@@ -571,6 +571,17 @@ def print_build_info(info):
     build_date = None
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        # (3-part version + tag + commit in one string)
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)', s)
+        if m:
+            version = m.group(1)
+            if m.group(2):
+                extra_info = m.group(2).strip()
+            if m.group(3):
+                commit = m.group(3)
+            continue
+
         # v2.1(release):abc123 or v2.3():50866bc (classic 2-part version)
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)?', s)
         if m:
@@ -637,7 +648,7 @@ def print_dram_info(info):
     other_ddr = []
 
     for _, s in dram_strs:
-        if 'DRAMC' in s and 'V' in s:
+        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
             dramc_ver.append(s)
         elif 'dram_type' in s:
             dram_type.append(s)
@@ -743,6 +754,16 @@ def print_summary(info):
     build_date = None
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)', s)
+        if m:
+            version = m.group(1)
+            if m.group(2):
+                extra_info = m.group(2).strip()
+            if m.group(3):
+                commit = m.group(3)
+            continue
+
         # Classic: v2.3():abc or v2.1(release):commit
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-f]+)?', s)
         if m:
@@ -797,7 +818,7 @@ def print_summary(info):
     ddr_pll_strs = []
 
     for _, s in dram_strs:
-        if 'DRAMC' in s and 'V' in s:
+        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
             if dramc_ver is None:
                 dramc_ver = s
         elif 'dram_type' in s:

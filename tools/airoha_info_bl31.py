@@ -198,6 +198,21 @@ def print_build_info(info):
     build_date = None
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        # (3-part version + tag + commit in one string)
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
+        if m:
+            version = m.group(1)
+            paren_content = m.group(2).strip() if m.group(2) else None
+            tail = m.group(3).strip() if m.group(3) else None
+            extra_parts = []
+            if paren_content:
+                extra_parts.append(paren_content)
+            if tail:
+                extra_parts.append(tail)
+            extra = ':'.join(extra_parts) if extra_parts else None
+            continue
+
         # v2.1(release):<commit> or v2.3():<commit> (classic 2-part version)
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
         if m:
@@ -275,6 +290,13 @@ def print_summary(info):
     standalone_version_seen = False
 
     for _, s in build_strs:
+        # New ATF format: v2.16.0(release):1106542
+        m = re.search(r'v(\d+\.\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
+        if m:
+            version = m.group(1)
+            version_raw = s
+            continue
+
         # v2.1(release):<commit> or v2.3():<commit> (classic combined)
         m = re.search(r'v(\d+\.\d+)\(([^)]*)\):?\s*([0-9a-fA-F].*)?', s)
         if m:
