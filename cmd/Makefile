@@ -186,6 +186,7 @@ obj-$(CONFIG_CMD_STACKPROTECTOR_TEST) += stackprot_test.o
 obj-$(CONFIG_CMD_TCPM) += tcpm.o
 obj-$(CONFIG_CMD_TEMPERATURE) += temperature.o
 obj-$(CONFIG_CMD_AIROHA_THERMAL) += airoha_thermal.o
+obj-$(CONFIG_CMD_DRAMTEST) += dramtest.o
 obj-$(CONFIG_CMD_APBTIMER) += apbtimer.o
 obj-$(CONFIG_CMD_TERMINAL) += terminal.o
 obj-$(CONFIG_CMD_TIME) += time.o

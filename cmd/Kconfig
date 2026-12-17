@@ -1029,6 +1029,14 @@ config CMD_MEMTEST
 	help
 	  Simple RAM read/write test.
 
+config CMD_DRAMTEST
+	bool "dramtest"
+	depends on CMD_MEMTEST && OF_CONTROL
+	default y
+	help
+	  Test the usable DRAM ranges while excluding firmware and
+	  device-tree reserved-memory and memory-reservation areas.
+
 if CMD_MEMTEST
 
 config SYS_ALT_MEMTEST
