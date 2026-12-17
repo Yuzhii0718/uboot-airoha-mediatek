@@ -33,6 +33,7 @@
 #include <linux/compiler.h>
 #include <linux/ctype.h>
 #include <linux/delay.h>
+#include <linux/sizes.h>
 
 /* Create a compile-time value */
 #if MEM_SUPPORT_64BIT_DATA
@@ -710,8 +711,20 @@ static int do_mem_loopw(struct cmd_tbl *cmdtp, int flag, int argc,
 #endif /* CONFIG_LOOPW */
 
 #ifdef CONFIG_CMD_MEMTEST
+static void mem_test_progress(const char *phase, ulong words_done,
+			      ulong total_words, ulong start_time)
+{
+	unsigned long long percent;
+
+	percent = (unsigned long long)words_done * 100 / total_words;
+	printf("%s: %3llu%% (%lu/%lu MiB), elapsed %lu s\n",
+	       phase, percent,
+	       words_done * sizeof(ulong) >> 20,
+	       total_words * sizeof(ulong) >> 20, get_timer(start_time) / 1000);
+}
+
 static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
-			  volatile ulong *dummy)
+			  volatile ulong *dummy, ulong start_time)
 {
 	volatile ulong *addr;
 	ulong errs = 0;
@@ -720,6 +733,7 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 	ulong offset, test_offset;
 	ulong pattern, anti_pattern;
 	ulong temp, num_words;
+	ulong progress_words;
 	static const ulong bitpattern[] = {
 		0x00000001,	/* single bit */
 		0x00000003,	/* two adjacent bits */
@@ -753,6 +767,7 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 	 * pattern and ~pattern).
 	 */
 	addr = buf;
+	puts("Data line test\n");
 	for (j = 0; j < sizeof(bitpattern) / sizeof(bitpattern[0]); j++) {
 		val = bitpattern[j];
 		for (; val != 0; val <<= 1) {
@@ -780,6 +795,7 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 			}
 		}
 	}
+	puts("Data line test complete\n");
 
 	/*
 	 * Based on code whose Original Author and Copyright
@@ -818,6 +834,7 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 	pattern = (ulong)0xaaaaaaaaaaaaaaaa;
 	anti_pattern = (ulong)0x5555555555555555;
 
+	puts("Address line test\n");
 	debug("%s:%d: length = 0x%.8lx\n", __func__, __LINE__, num_words);
 	/*
 	 * Write the default pattern at each of the
@@ -882,19 +899,25 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 	 * Returns:     0 if the test succeeds, 1 if the test fails.
 	 */
 	num_words++;
+	progress_words = SZ_16M / sizeof(ulong);
 
 	/*
 	 * Fill memory with a known pattern.
 	 */
+	puts("Increment/decrement test: writing pattern\n");
 	for (pattern = 1, offset = 0; offset < num_words; pattern++, offset++) {
 		if (!count++)
 			schedule();
 		addr[offset] = pattern;
+		if (!(offset & (progress_words - 1)))
+			mem_test_progress("Write", offset, num_words, start_time);
 	}
+	mem_test_progress("Write", num_words, num_words, start_time);
 
 	/*
 	 * Check each location and invert it for the second pass.
 	 */
+	puts("Increment/decrement test: verifying and inverting pattern\n");
 	for (pattern = 1, offset = 0; offset < num_words; pattern++, offset++) {
 		if (!count++)
 			schedule();
@@ -911,11 +934,15 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 
 		anti_pattern = ~pattern;
 		addr[offset] = anti_pattern;
+		if (!(offset & (progress_words - 1)))
+			mem_test_progress("Verify", offset, num_words, start_time);
 	}
+	mem_test_progress("Verify", num_words, num_words, start_time);
 
 	/*
 	 * Check each location for the inverted pattern and zero it.
 	 */
+	puts("Increment/decrement test: verifying inverted pattern\n");
 	for (pattern = 1, offset = 0; offset < num_words; pattern++, offset++) {
 		if (!count++)
 			schedule();
@@ -931,7 +958,11 @@ static ulong mem_test_alt(volatile ulong *buf, ulong start_addr, ulong end_addr,
 				return -1;
 		}
 		addr[offset] = 0;
+		if (!(offset & (progress_words - 1)))
+			mem_test_progress("Verify inverted", offset, num_words,
+					  start_time);
 	}
+	mem_test_progress("Verify inverted", num_words, num_words, start_time);
 
 	return errs;
 }
@@ -958,7 +989,8 @@ static int compare_regions(volatile unsigned long *bufa,
 }
 
 static ulong test_bitflip_comparison(volatile unsigned long *bufa,
-				     volatile unsigned long *bufb, size_t count)
+				     volatile unsigned long *bufb, size_t count,
+				     ulong start_time)
 {
 	volatile unsigned long *p1 = bufa;
 	volatile unsigned long *p2 = bufb;
@@ -970,6 +1002,8 @@ static ulong test_bitflip_comparison(volatile unsigned long *bufa,
 
 	max = sizeof(unsigned long) * 8;
 	for (k = 0; k < max; k++) {
+		printf("Bit-flip test: bit %u/%d, elapsed %lu s\n",
+		       k + 1, max, get_timer(start_time) / 1000);
 		q = 1UL << k;
 		for (j = 0; j < 8; j++) {
 			schedule();
@@ -989,7 +1023,8 @@ static ulong test_bitflip_comparison(volatile unsigned long *bufa,
 	return errs;
 }
 
-static ulong mem_test_bitflip(vu_long *buf, ulong start, ulong end)
+static ulong mem_test_bitflip(vu_long *buf, ulong start, ulong end,
+			      ulong start_time)
 {
 	/*
 	 * Split the specified range into two halves.
@@ -998,7 +1033,8 @@ static ulong mem_test_bitflip(vu_long *buf, ulong start, ulong end)
 	 */
 	ulong half_size = (end - start + 1) / 2 / sizeof(unsigned long);
 
-	return test_bitflip_comparison(buf, buf + half_size, half_size);
+	return test_bitflip_comparison(buf, buf + half_size, half_size,
+				       start_time);
 }
 
 static ulong mem_test_quick(vu_long *buf, ulong start_addr, ulong end_addr,
@@ -1075,6 +1111,7 @@ static int do_mem_mtest(struct cmd_tbl *cmdtp, int flag, int argc,
 	ulong count = 0;
 	ulong errs = 0;	/* number of errors, or -1 if interrupted */
 	ulong pattern = 0;
+	ulong test_start, iteration_start;
 	int iteration;
 
 	start = CONFIG_SYS_MEMTEST_START;
@@ -1105,6 +1142,7 @@ static int do_mem_mtest(struct cmd_tbl *cmdtp, int flag, int argc,
 	debug("%s:%d: start %#08lx end %#08lx\n", __func__, __LINE__,
 	      start, end);
 
+	test_start = get_timer(0);
 	buf = map_sysmem(start, end - start);
 	for (iteration = 0;
 			!iteration_limit || iteration < iteration_limit;
@@ -1115,14 +1153,17 @@ static int do_mem_mtest(struct cmd_tbl *cmdtp, int flag, int argc,
 		}
 
 		printf("Iteration: %6d\r", iteration + 1);
+		iteration_start = get_timer(0);
 		debug("\n");
 		if (IS_ENABLED(CONFIG_SYS_ALT_MEMTEST)) {
-			errs = mem_test_alt(buf, start, end, dummy);
+			errs = mem_test_alt(buf, start, end, dummy,
+					    iteration_start);
 			if (errs == -1UL)
 				break;
 			if (IS_ENABLED(CONFIG_SYS_ALT_MEMTEST_BITFLIP)) {
 				count += errs;
-				errs = mem_test_bitflip(buf, start, end);
+				errs = mem_test_bitflip(buf, start, end,
+							iteration_start);
 			}
 		} else {
 			errs = mem_test_quick(buf, start, end, pattern,
@@ -1131,11 +1172,19 @@ static int do_mem_mtest(struct cmd_tbl *cmdtp, int flag, int argc,
 		if (errs == -1UL)
 			break;
 		count += errs;
+		printf("Iteration %d complete in %lu s\n", iteration + 1,
+		       get_timer(iteration_start) / 1000);
 	}
 
 	unmap_sysmem((void *)buf);
 
-	printf("\nTested %d iteration(s) with %lu errors.\n", iteration, count);
+	if (errs == -1UL) {
+		printf("Test interrupted at iteration %d after %lu s.\n",
+		       iteration + 1, get_timer(test_start) / 1000);
+	} else {
+		printf("Tested %d iteration(s) with %lu errors in %lu s.\n",
+		       iteration, count, get_timer(test_start) / 1000);
+	}
 
 	return errs != 0;
 }
