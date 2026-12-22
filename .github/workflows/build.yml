@@ -8,10 +8,8 @@ name: Batch Build and Release
 #   arm   -> airoha  + mediatek      (32/64-bit ARM)
 #   mips  -> econet  + mtmips        (MIPS big-endian / ramips)
 #
-#   airoha    -> airoha.sh    ARM, BL1/BL2/BL31 either from atf-airoha
-#                             (airoha_blobs=source, the default; revision from
-#                             the AIROHA_ATF_REF repo variable) or from the
-#                             checked-in blobs (airoha_blobs=prebuilt);
+#   airoha    -> airoha.sh    ARM, BL1/BL2/BL31 from the selected atf-airoha
+#                             branch or checked-in blobs (airoha_blobs=prebuilt);
 #                             FIP/BROM images packed in-tree
 #   econet    -> econet.sh    MIPS, needs airoha_mips_dramc (DRAMC + TCBoot)
 #   mediatek  -> mediatek.sh  Filogic, needs arm-trusted-firmware-mtksoc (BL2/FIP)
@@ -59,13 +57,14 @@ on:
         default: mtksoc-20260817
         type: string
       airoha_blobs:
-        description: 'Airoha BL1/BL2/BL31 source. source builds them from atf-airoha (revision from the AIROHA_ATF_REF repository variable, default atf-v2.10); prebuilt uses the checked-in blobs and skips the ATF tree entirely.'
+        description: 'Select checked-in blobs or the atf-airoha branch to build BL1/BL2/BL31 from.'
         required: false
-        default: source
+        default: atf-v2.10
         type: choice
         options:
-          - source
           - prebuilt
+          - atf-v2.10
+          - atf-v2.16.0
       dramc_ref:
         description: 'Branch/ref of airoha_mips_dramc (econet only)'
         required: true
@@ -91,12 +90,9 @@ jobs:
       contents: read
     env:
       # The single 'airoha_blobs' choice drives everything.  'prebuilt' uses the
-      # checked-in blobs; otherwise 'auto' keeps each defconfig's blob choice,
-      # i.e. the modern boards build BL1/BL2/BL31 from atf-airoha.  The ATF
-      # revision is no longer a dispatch input: it comes from the AIROHA_ATF_REF
-      # repository variable (default atf-v2.10), so changing it needs no edit to
-      # this workflow.  BLOBS is empty on the other platforms, which ignore it.
-      AIROHA_ATF_REF: ${{ vars.AIROHA_ATF_REF || 'atf-v2.10' }}
+      # checked-in blobs; otherwise 'auto' keeps each defconfig's blob choice.
+      # The selected ATF branch is used only for the Airoha source build.
+      AIROHA_ATF_REF: ${{ inputs.airoha_blobs == 'atf-v2.16.0' && 'atf-v2.16.0' || 'atf-v2.10' }}
       BLOBS: ${{ matrix.platform == 'airoha' && (inputs.airoha_blobs == 'prebuilt' && 'prebuilt' || 'auto') || '' }}
     strategy:
       # Every platform is reported: one failing must not cancel the others, and
@@ -117,18 +113,11 @@ jobs:
       #                                REMOVED from Ubuntu 24.04 (Noble), so the
       #                                build job is pinned to ubuntu-22.04 below.
       #    - zstd                    : mtmips/econet fetch an OpenWrt .tar.zst
-      #    - unzip                   : atf-airoha extracts its mbedTLS archive
+      #    - lzma-dev/xz-utils       : ATF LZMA build dependencies
+      #    - cmake                   : ATF v2.16 builds MbedTLS from its submodule
       #    - nodejs/npm              : airoha.sh/mediatek.sh embed the failsafe UI
       #    - device-tree-compiler    : U-Boot and TF-A device trees
-      #    - lzma                    : legacy LZMA SDK encoder wrapper.  The real
-      #                                encoder is resolved by tools/lzma_wrapper.sh
-      #                                ('auto' backend: system lzma/lzmp, else the
-      #                                in-tree tools/build_airoha/lzma-sdk), and it
-      #                                always patches the real uncompressed size
-      #                                into the LZMA-Alone header, so BL2 boots the
-      #                                FIP.  NOTE: the historical 'lzma-dev' SDK
-      #                                dev package was dropped from the Ubuntu
-      #                                archive and is not needed here.
+      #    - lzma                    : ATF and U-Boot LZMA tooling
       #    - libgnutls28-dev         : host tool tools/mkeficapsule includes
       #                                <gnutls/gnutls.h> unconditionally; it is
       #                                built for every board whose config ends
@@ -144,7 +133,7 @@ jobs:
             python-is-python3 \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi gcc-mips-linux-gnu \
             zstd unzip \
-            lzma \
+            lzma xz-utils cmake \
             libgnutls28-dev \
             nodejs npm
 
@@ -198,8 +187,8 @@ jobs:
           ref: ${{ inputs.atf_ref }}
           path: atf-mtksoc
 
-      # 3b2. Airoha ATF tree, needed only when airoha_blobs=source (the revision
-      #      comes from AIROHA_ATF_REF).  The modern (split-FIP) configurations
+      # 3b2. Airoha ATF tree, needed only when an ATF branch is selected.
+      #      The modern (split-FIP) configurations
       #      default to CONFIG_AIROHA_BLOBS_SOURCE - AN7581, AN7583 and the -ubi
       #      variants of AN7563/EN7523 - and airoha.sh then wants atf-airoha as a
       #      sibling of this tree; without it those configurations stop in the
@@ -216,10 +205,8 @@ jobs:
       #      When it does run it is checked out inside the workspace and moved one
       #      level up for the same reason as 3b: the U-Boot `make clean` sweeps
       #      '*.[aios]' below the workspace and would wipe the ATF objects between
-      #      two configurations of the batch.  Its own build.sh fetches the
-      #      AArch32 toolchain and mbedTLS when AUTO_DL=1 (set in step 6), so
-      #      nothing has to be preinstalled for it beyond the lzma/unzip of
-      #      step 1.
+      #      two configurations of the batch.  atf-v2.16.0 uses the system
+      #      cross toolchains and builds MbedTLS from its initialized submodule.
       - name: Checkout atf-airoha
         if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt'
         uses: actions/checkout@v4
@@ -251,17 +238,14 @@ jobs:
           mv "${GITHUB_WORKSPACE}/atf-airoha" "${GITHUB_WORKSPACE}/../atf-airoha" 2>/dev/null || true
           mv "${GITHUB_WORKSPACE}/airoha_mips_dramc" "${GITHUB_WORKSPACE}/../airoha_mips_dramc" 2>/dev/null || true
 
-      # 3e. Cache the ATF host archives, only when the ATF tree is actually built
-      #     (source blobs plus a ref): atf-airoha/build.sh fetches the AArch32
-      #     toolchain and mbedTLS into dl/ when they are missing (~150 MiB
-      #     together), and the batch builds that tree once per modern
-      #     configuration.  The archives are reused between runs; the extracted
-      #     toolchain is still unpacked once per run, only the download is
-      #     avoided.  The key carries the ATF ref, so switching atf-airoha
-      #     revisions (or the runner OS) never reuses a stale archive.  Same step
-      #     as the single-board workflow, see .github/workflows/airoha.yml.
+      - name: Initialize Airoha ATF submodules
+        if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt' && env.AIROHA_ATF_REF == 'atf-v2.16.0'
+        run: git -C "${GITHUB_WORKSPACE}/../atf-airoha" submodule update --init contrib/dtc contrib/mbed-tls
+
+      # 3e. atf-v2.10 fetches optional host archives into dl/; v2.16.0 uses the
+      #     system cross toolchains and its initialized MbedTLS submodule.
       - name: Cache the ATF host archives
-        if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt'
+        if: matrix.platform == 'airoha' && env.BLOBS != 'prebuilt' && env.AIROHA_ATF_REF == 'atf-v2.10'
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../atf-airoha/dl
@@ -353,7 +337,7 @@ jobs:
           # here by build.sh -> airoha.sh.  'prebuilt' uses the checked-in blobs
           # (modern boards: opensource/, legacy boards: legacy/ - chosen by the
           # defconfig, not by this workflow); 'auto' keeps each defconfig's blob
-          # choice, i.e. source on the modern boards built from AIROHA_ATF_REF.
+          # choice, i.e. source on modern boards using the selected ATF branch.
           # Empty for the other platforms, which do not read it.
           MTK_ATF_DIR: ${{ github.workspace }}/../atf-mtksoc
           AIROHA_ATF_DIR: ${{ github.workspace }}/../atf-airoha

@@ -2,9 +2,9 @@ name: Airoha Build and Release
 
 # The Airoha boot chain is split over two trees: this repository builds U-Boot
 # and packs the FIP images, while BL1/BL2/BL31 are either built from atf-airoha
-# (airoha_blobs=source, the default; revision from the AIROHA_ATF_REF repository
-# variable) or taken from the blob directories checked into tools/build_airoha
-# (airoha_blobs=prebuilt).  airoha.sh drives both: with source it stages the
+# (selected by the airoha_blobs input) or taken from the blob directories
+# checked into tools/build_airoha (airoha_blobs=prebuilt).  airoha.sh drives
+# both: with an ATF branch selected it stages the
 # bootloader artifacts under tools/build_airoha/source/ before tools/build_airoha
 # packs preloader.bin / bl31-uboot.fip.
 
@@ -19,13 +19,14 @@ on:
         options:
           - v2026.10
       airoha_blobs:
-        description: 'Airoha BL1/BL2/BL31 source. source builds them from atf-airoha (revision from the AIROHA_ATF_REF repository variable, default atf-v2.10); prebuilt uses the checked-in blobs and skips the ATF tree entirely.'
+        description: 'Select checked-in blobs or the atf-airoha branch to build BL1/BL2/BL31 from.'
         required: false
-        default: source
+        default: atf-v2.10
         type: choice
         options:
-          - source
           - prebuilt
+          - atf-v2.10
+          - atf-v2.16.0
       SOC:
         description: 'SOC type (e.g., en7523/an7563/an7581/an7583)'
         required: true
@@ -46,23 +47,15 @@ jobs:
     permissions:
       contents: write   # required to create releases in this repository
     env:
-      # The single 'airoha_blobs' choice drives everything.  'prebuilt' uses the
-      # checked-in blobs; otherwise 'auto' keeps each defconfig's blob choice,
-      # i.e. the modern boards build BL1/BL2/BL31 from atf-airoha.  The ATF
-      # revision comes from the AIROHA_ATF_REF repository variable (default
-      # atf-v2.10), so changing it needs no edit to this workflow.
-      AIROHA_ATF_REF: ${{ vars.AIROHA_ATF_REF || 'atf-v2.10' }}
+      # The selected ATF branch is used only when building from source.
+      AIROHA_ATF_REF: ${{ inputs.airoha_blobs == 'atf-v2.16.0' && 'atf-v2.16.0' || 'atf-v2.10' }}
       BLOBS: ${{ inputs.airoha_blobs == 'prebuilt' && 'prebuilt' || 'auto' }}
     steps:
       # 1. Install necessary dependencies for cross-compilation and building
-      #    'lzma' is the legacy LZMA SDK encoder wrapper.  The real encoder is
-      #    resolved by tools/lzma_wrapper.sh, whose 'auto' backend uses the
-      #    system 'lzma'/'lzmp' command when present and otherwise falls back to
-      #    the in-tree SDK encoder built from tools/build_airoha/lzma-sdk; in
-      #    either case tools/lzma_wrapper.sh patches the real uncompressed size
-      #    into the LZMA-Alone header, so BL2 always boots the FIP.  NOTE: the
-      #    historical 'lzma-dev' package (legacy LZMA SDK dev headers) was
-      #    dropped from the Ubuntu archive long ago and is not needed here.
+      #    'lzma'/'lzma-dev' and xz-utils are needed by the ATF build; CMake and
+      #    the system cross toolchains are used by the atf-v2.16.0 default.
+      #    U-Boot's LZMA wrapper still uses the system encoder when present and
+      #    otherwise falls back to its in-tree SDK encoder.
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -70,7 +63,7 @@ jobs:
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             build-essential flex bison libssl-dev \
             device-tree-compiler python-is-python3 \
-            lzma unzip xz-utils \
+            lzma unzip xz-utils cmake \
             nodejs npm
 
       # 2. Show the effective ref/commit this run will use (for diagnostics)
@@ -119,14 +112,14 @@ jobs:
         if: env.BLOBS != 'prebuilt'
         run: mv "${GITHUB_WORKSPACE}/atf-airoha" "${GITHUB_WORKSPACE}/../atf-airoha"
 
-      # 3c. Cache the ATF host archives, only when a ref was given (i.e. the
-      #     bootloader is built from source): atf-airoha/build.sh fetches the
-      #     AArch32 toolchain and mbedTLS into dl/ when they are missing
-      #     (~150 MiB together), so keep them between runs.  The extracted
-      #     toolchain is still unpacked once per run; only the download is
-      #     avoided.
+      - name: Initialize ATF submodules
+        if: env.BLOBS != 'prebuilt' && env.AIROHA_ATF_REF == 'atf-v2.16.0'
+        run: git -C "${GITHUB_WORKSPACE}/../atf-airoha" submodule update --init contrib/dtc contrib/mbed-tls
+
+      # 3c. atf-v2.10 fetches optional host archives into dl/; v2.16.0 uses
+      #     the system cross toolchains and its initialized MbedTLS submodule.
       - name: Cache the ATF host archives
-        if: env.BLOBS != 'prebuilt'
+        if: env.BLOBS != 'prebuilt' && env.AIROHA_ATF_REF == 'atf-v2.10'
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../atf-airoha/dl
@@ -211,9 +204,9 @@ jobs:
           echo "BUILD_TIME=${BUILD_TIME}"                 >> "$GITHUB_ENV"
 
       # 5. Execute the build script with the provided SOC and BOARD inputs,
-      #    and capture the full build log into the output directory.  With
-      #    airoha_blobs=source airoha.sh compiles the bootloader from the ATF
-      #    tree checked out in step 3b and stages it under
+      #    and capture the full build log into the output directory.  With an
+      #    ATF branch selected airoha.sh builds from the tree checked out in
+      #    step 3b and stages its artifacts under
       #    tools/build_airoha/source/ before the FIP images are packed; with
       #    prebuilt it uses the checked-in blobs and needs no ATF tree at all.
       #    BLOBS is inherited from the job-level env.
