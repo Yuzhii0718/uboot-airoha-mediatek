@@ -88,6 +88,14 @@ BL31_LZMA    := $(BLOBS_DIR)/bl31.lzma
 CERT_BIN     := $(BLOBS_DIR)/certificates.bin
 KEY_AREA_BIN := $(BLOBS_DIR)/key_area.bin
 
+# When ATF is built from source, reuse its complete preloader images when
+# available; airoha.sh stages ATF_DIR/source blobs for the fallback packaging.
+ifeq ($(BLOBS_BASE),source)
+ATF_DIR      ?= ../../../atf-airoha
+ATF_PRELOADER := $(ATF_DIR)/output/$(SOC)/$(SOC)-preloader.bin
+ATF_BL1_PRELOADER := $(ATF_DIR)/output/$(SOC)/$(SOC)-bl1-preloader.bin
+endif
+
 # The 'source' layout is produced by airoha.sh from the ATF source tree and is
 # deliberately not checked in.  Without these stubs make would abort with a bare
 # "No rule to make target 'source/<variant>/bl2.bin'"; this turns that into the
@@ -262,9 +270,15 @@ PRELOADER_ALIGN     := --align 1024
 PRELOADER_ALIGN_MSG := , 1024-byte aligned
 endif
 
+ifneq ($(wildcard $(ATF_PRELOADER)),)
+$(BL2_FIP): $(ATF_PRELOADER)
+	@echo "  [FIP]    Using ATF preloader: $(ATF_PRELOADER)"
+	cp -f "$<" "$@"
+else
 $(BL2_FIP): $(BL2_BIN) $(FIPTOOL) | _validate_bl2
 	@echo "  [FIP]    Creating preloader.bin (BL2-only$(PRELOADER_ALIGN_MSG))..."
 	$(FIPTOOL) create $(strip $(PRELOADER_ALIGN)) --tb-fw $(BL2_BIN) $@
+endif
 
 # ----- bl1-preloader.bin (2 KiB BL1 prefix + BL2 FIP) ------------------------
 # EN7523 boots from a flat image: the 2 KiB BL1 region (padded/truncated to
@@ -274,6 +288,11 @@ ifeq ($(CONFIG_AIROHA_BUILD_MODERN),y)
 ifeq ($(CONFIG_AIROHA_PRELOADER_BL1),y)
 all: $(BL1_PRELOADER)
 
+ifneq ($(wildcard $(ATF_BL1_PRELOADER)),)
+$(BL1_PRELOADER): $(ATF_BL1_PRELOADER)
+	@echo "  [FIP]    Using ATF BL1 preloader: $(ATF_BL1_PRELOADER)"
+	cp -f "$<" "$@"
+else
 $(BL1_PRELOADER): $(BL2_FIP)
 	@echo "  [FIP]    Creating bl1-preloader.bin (2 KiB BL1 prefix + BL2 FIP)..."
 	@if [ ! -f "$(BL1_BIN)" ]; then \
@@ -283,6 +302,7 @@ $(BL1_PRELOADER): $(BL2_FIP)
 	cat "$(BL1_BIN)" > $@
 	truncate -s 2048 $@
 	cat $(BL2_FIP) >> $@
+endif
 endif
 endif
 endif
