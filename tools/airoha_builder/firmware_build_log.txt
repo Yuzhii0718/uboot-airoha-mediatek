@@ -2,7 +2,7 @@
   Airoha SoC BL2/BL31 Firmware Build Information Log
 ========================================================================================================================
   Generated:    2026-10-30 11:24:17
-  Scanned dir:  tools/build_airoha
+  Scanned dir:  tools/airoha_builder
   BL2 files:    12   BL31 files: 12   (legacy: 8/8, opensource: 4/4)
 
 ========================================================================================================================

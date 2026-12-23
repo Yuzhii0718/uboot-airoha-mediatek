@@ -27,7 +27,7 @@ Usage:
                                                           # exit 0 = pass
 
 The --validate mode is the standalone build gate used by
-tools/build_airoha/Makefile: it runs validate_bl2() on the image and returns a
+tools/airoha_builder/Makefile: it runs validate_bl2() on the image and returns a
 non-zero exit status as soon as one structural check fails.
 """
 
@@ -353,8 +353,8 @@ BL2_MIN_SIZE = 0x4000   # preloader must be >= 16 KB
 def validate_bl2(data, filename):
     """Validate the binary structure of a BL2 preloader image.
 
-    Same checks as tools/build_airoha/gen_build_info_log.py, exposed here so a
-    build gate (tools/build_airoha/Makefile) can validate a single image:
+    Same checks as tools/airoha_builder/gen_build_info_log.py, exposed here so a
+    build gate (tools/airoha_builder/Makefile) can validate a single image:
 
       - file length >= BL2_MIN_SIZE
       - struct mode (en7523/en7562): layout parsed and build/version strings

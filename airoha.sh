@@ -7,7 +7,7 @@
 # Airoha U-Boot standalone build script.
 # FIP image creation (BL2/BL31/U-Boot packing) is handled by U-Boot's
 # build system (make all).  This script manages toolchain detection, the
-# optional ATF source build (STAGE / ATF_DIR -> tools/build_airoha/source/),
+# optional ATF source build (STAGE / ATF_DIR -> tools/airoha_builder/source/),
 # build invocation, and output file collection.
 #
 # Required:
@@ -24,12 +24,12 @@
 #                         uboot - U-Boot + FIP only; the ATF blobs must have
 #                                 been staged by an earlier STAGE=atf run
 #                         atf   - only compile ../atf-airoha and stage its
-#                                 artifacts under tools/build_airoha/source/
+#                                 artifacts under tools/airoha_builder/source/
 #   ATF_DIR=<path>      ATF source tree (default: ../atf-airoha)
 #   BLOBS=<source|prebuilt|auto>
 #                       Where BL1/BL2/BL31 come from: source builds them from
 #                       the ATF tree, prebuilt uses the blob directories
-#                       checked into tools/build_airoha (a modern defconfig
+#                       checked into tools/airoha_builder (a modern defconfig
 #                       falls back to opensource/, a legacy board keeps
 #                       legacy/ - the build type picks the directory, it is not
 #                       a user choice), auto (default) keeps the defconfig
@@ -141,7 +141,7 @@ DEFCONFIG_PATH="${UBOOT_DIR}/configs/${DEFCONFIG}"
 OUTPUT_PREFIX="${SOC}_${BOARD}"
 
 # ATF source tree and the blob staging directory it feeds (see
-# build_atf_source()): tools/build_airoha reads source/<variant>/ exactly like
+# build_atf_source()): tools/airoha_builder reads source/<variant>/ exactly like
 # it reads the checked-in opensource/<variant>/ and legacy/<variant>/ trees.
 # Resolve symlinks, because the ATF build.sh resolves its own relative paths
 # (it extracts its toolchains next to the tree) - ../atf-airoha is commonly a
@@ -151,7 +151,7 @@ ATF_DIR="${ATF_DIR:-${UBOOT_DIR}/../atf-airoha}"
 if command -v realpath >/dev/null 2>&1; then
 	ATF_DIR="$(realpath -m "${ATF_DIR}" 2>/dev/null || echo "${ATF_DIR}")"
 fi
-BLOBS_SOURCE_DIR="${UBOOT_DIR}/tools/build_airoha/source"
+BLOBS_SOURCE_DIR="${UBOOT_DIR}/tools/airoha_builder/source"
 STAGE="${STAGE:-all}"
 BLOBS="${BLOBS:-auto}"
 
@@ -234,13 +234,13 @@ blob_source() {
 	fi
 }
 
-# Per-SoC subdirectory under tools/build_airoha/<base>/ the Makefile reads;
+# Per-SoC subdirectory under tools/airoha_builder/<base>/ the Makefile reads;
 # CONFIG_AIROHA_FIP_BLOBS_DIR overrides the default <soc>_default variant.
 #
 # The default variant MUST be derived from CONFIG_SYS_SOC (the value the
 # Kconfig selects per TARGET_* symbol), NOT from the caller's $SOC alias: an
 # EN7562 package variant selects TARGET_EN7523, so CONFIG_SYS_SOC is "en7523"
-# while $SOC is still "en7562".  tools/build_airoha/Makefile reads exactly
+# while $SOC is still "en7562".  tools/airoha_builder/Makefile reads exactly
 # $CONFIG_SYS_SOC_default, so staging into $SOC_default (en7562_default) would
 # leave the blobs where the Makefile never looks ("has no .../bl2.bin").  Hence
 # the fallback below mirrors the Makefile's own SOC := $(CONFIG_SYS_SOC).
@@ -283,7 +283,7 @@ atf_soc_for() {
 # BLOBS=<source|prebuilt> forces how BL1/BL2/BL31 are obtained by rewriting the
 # choice in .config (auto keeps the defconfig's selection).  Which of the
 # checked-in directories (opensource/ or legacy/) a prebuilt build reads is
-# decided by the board's build type and handled by tools/build_airoha, so it is
+# decided by the board's build type and handled by tools/airoha_builder, so it is
 # deliberately not selectable here.
 apply_blob_override() {
 	local want=""
@@ -568,13 +568,13 @@ build_uboot() {
 # Build ATF from source (CONFIG_AIROHA_BLOBS_SOURCE)
 #
 # Compiles ../atf-airoha (or ATF_DIR) and stages its artifacts where
-# tools/build_airoha expects the 'source' blob layout:
+# tools/airoha_builder expects the 'source' blob layout:
 #
-#   tools/build_airoha/source/<variant>/{bl2.bin,bl31.lzma[,bl1.bin]}
+#   tools/airoha_builder/source/<variant>/{bl2.bin,bl31.lzma[,bl1.bin]}
 #
 # The blobs must exist before the U-Boot 'make all' that packs the FIP, hence
 # this step runs before build_uboot().  Packaging itself stays in
-# tools/build_airoha - this only produces its inputs.
+# tools/airoha_builder - this only produces its inputs.
 #------------------------------------------------------------------------------
 build_atf_source() {
 	if [ "${STAGE}" = "atf" ] && [ "${BLOB_SOURCE}" != "source" ]; then
@@ -800,7 +800,7 @@ main() {
 
 	# STAGE=uboot reuses the blobs staged by an earlier run.  Otherwise the
 	# ATF source (when selected) is compiled here, before build_uboot(), so the
-	# FIP packing step in tools/build_airoha finds the blobs.
+	# FIP packing step in tools/airoha_builder finds the blobs.
 	if [ "${STAGE}" != "uboot" ]; then
 		build_atf_source
 	fi

@@ -6,7 +6,7 @@
 # Bundles the prebuilt chainloader shim, the per-board control DTS and the
 # freshly built u-boot.bin into the chainloader FIT and combined slot images.
 #
-# Inputs (per-board sources, tools/build_airoha/chainloader/<soc>_<board>/):
+# Inputs (per-board sources, tools/airoha_builder/chainloader/<soc>_<board>/):
 #   shim.bin        ARM64 shim executable
 #   control.dts     chainloader control device tree source
 #   chainloader.its FIT image source template (__DTB__/__SHIM__/__PAYLOAD__/
@@ -44,7 +44,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UBOOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-CHAINLOADER_DIR="$UBOOT_DIR/tools/build_airoha/chainloader"
+CHAINLOADER_DIR="$UBOOT_DIR/tools/airoha_builder/chainloader"
 
 # ---- defaults (overridable by positional args / options) ----
 SOC="an7581"

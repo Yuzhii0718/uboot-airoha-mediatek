@@ -13,7 +13,7 @@ Usage:
                                                         # exit 0 = pass
 
 The --validate mode is the standalone build gate used by
-tools/build_airoha/Makefile: it runs validate_bl31() on the image and returns a
+tools/airoha_builder/Makefile: it runs validate_bl31() on the image and returns a
 non-zero exit status as soon as a structural check fails.
 """
 

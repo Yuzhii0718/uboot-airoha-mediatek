@@ -2061,8 +2061,8 @@ ifeq ($(CONFIG_AIROHA_BUILD_MODERN),y)
 # Modern split FIP build (AN7581 / AN7583)
 PHONY += airoha_fip bl31-uboot.fip
 airoha_fip: u-boot.bin
-	@echo "  [AIROHA] Building modern FIP images (tools/build_airoha)..."
-	$(MAKE) -C $(srctree)/tools/build_airoha
+	@echo "  [AIROHA] Building modern FIP images (tools/airoha_builder)..."
+	$(MAKE) -C $(srctree)/tools/airoha_builder
 
 # Artifact names match OpenWrt (preloader.bin, bl31-uboot.fip); the old
 # 'bl2.fip'/'u-boot.fip' spellings are kept as aliases for compatibility.
@@ -2078,8 +2078,8 @@ else ifeq ($(CONFIG_AIROHA_BUILD_LEGACY),y)
 # artifact is bl2-bl31-uboot.bin (e.g. AN7563).
 PHONY += airoha_fip
 airoha_fip: u-boot.bin
-	@echo "  [AIROHA] Building legacy boot image (tools/build_airoha)..."
-	$(MAKE) -C $(srctree)/tools/build_airoha
+	@echo "  [AIROHA] Building legacy boot image (tools/airoha_builder)..."
+	$(MAKE) -C $(srctree)/tools/airoha_builder
 
 ifeq ($(CONFIG_AIROHA_LEGACY_BL1),y)
 PHONY += bl1-bl2-bl31-uboot.bin
@@ -2095,7 +2095,7 @@ else  # !CONFIG_AIROHA_BUILD_MODERN && !CONFIG_AIROHA_BUILD_LEGACY
 
 # Non-FIP Airoha build: produce LZMA-compressed u-boot.bin.lzma
 # Prefer the LZMA SDK encoder (lzma -c) over xz so the output carries the
-# real uncompressed size in the header (same rule as tools/build_airoha's
+# real uncompressed size in the header (same rule as tools/airoha_builder's
 # LZMA_E), keeping it decompressible by the Airoha BL2.
 quiet_cmd_airoha_lzma = LZMA    $@
       cmd_airoha_lzma = (lzma -c $< || xz --format=lzma --stdout $<) > $@
@@ -2131,8 +2131,8 @@ endif
 ifeq ($(CONFIG_AIROHA_BUILD_CHAINLOADER),y)
 PHONY += airoha_chainloader
 airoha_chainloader: u-boot.bin
-	@echo "  [AIROHA] Building chainloader images (tools/build_airoha)..."
-	$(MAKE) -C $(srctree)/tools/build_airoha
+	@echo "  [AIROHA] Building chainloader images (tools/airoha_builder)..."
+	$(MAKE) -C $(srctree)/tools/airoha_builder
 
 all: airoha_chainloader
 endif

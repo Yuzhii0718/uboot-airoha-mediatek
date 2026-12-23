@@ -59,7 +59,7 @@ choice
 
 		- Shim-based chainloader: the legacy Airoha method.  The prebuilt
 			shim, the per-board control DTS and the FIT template live in
-			tools/build_airoha/chainloader/<soc>_<board>/, packed by
+			tools/airoha_builder/chainloader/<soc>_<board>/, packed by
 			tools/airoha_pack_chainloader_shim.sh.  Outputs:
 			<board>-chainloader-prefix-shim.uImage,
 			<board>-chainloader-control.dtb,
@@ -84,7 +84,7 @@ choice
 		  Build BL2/BL31 (and BL1 on EN7523) from the ATF source tree
 		  instead of using a checked-in blob.  airoha.sh compiles
 		  ../atf-airoha and stages the artifacts under
-		  tools/build_airoha/source/<variant>/ before the FIP is
+		  tools/airoha_builder/source/<variant>/ before the FIP is
 		  packed, so the packaged bootloader always matches the source
 		  tree it was built from.
 
@@ -95,7 +95,7 @@ choice
 		  alternatives below (or re-run with BLOBS=opensource).
 
 	config AIROHA_BLOBS_LEGACY
-		bool "SDK blobs (tools/build_airoha/legacy)"
+		bool "SDK blobs (tools/airoha_builder/legacy)"
 		help
 		  Use the vendor SDK blobs from legacy/<variant>.  These
 		  directories additionally carry bl1.bin, key_area.bin and
@@ -104,7 +104,7 @@ choice
 		  This is the default for the legacy build.
 
 	config AIROHA_BLOBS_OPENSOURCE
-		bool "Open-source blobs (tools/build_airoha/opensource) [deprecated]"
+		bool "Open-source blobs (tools/airoha_builder/opensource) [deprecated]"
 		help
 		  Use the prebuilt open-source blobs from
 		  opensource/<variant>.
@@ -237,7 +237,7 @@ config AIROHA_FIP_BLOBS_DIR
 	string "Override prebuilt binaries directory"
 	depends on AIROHA_BUILD_MODERN || AIROHA_BUILD_LEGACY
 	help
-	  Override the per-SoC subdirectory under tools/build_airoha/ where
+	  Override the per-SoC subdirectory under tools/airoha_builder/ where
 	  prebuilt BL1/BL2/BL31 binaries are located.  By default the
 	  Makefile uses <soc>_default.
 
@@ -275,7 +275,7 @@ config AIROHA_CHAINLOADER_DIR
 	string "Chainloader board directory"
 	depends on AIROHA_CHAINLOADER_METHOD_SHIM
 	help
-	  Per-board subdirectory under tools/build_airoha/chainloader/
+	  Per-board subdirectory under tools/airoha_builder/chainloader/
 	  for the board being built.  Only used by the shim-based
 	  chainloader method.
 

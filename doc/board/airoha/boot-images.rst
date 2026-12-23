@@ -17,7 +17,7 @@ are packaged:
   running bootloader.
 * **bootext.ram** is a minimal recovery image used by BL2.
 
-All of them are produced by ``tools/build_airoha/Makefile``, which the top level
+All of them are produced by ``tools/airoha_builder/Makefile``, which the top level
 Makefile invokes automatically when ``CONFIG_ARCH_AIROHA`` is set.  The output
 file names are chosen to match the OpenWrt artifacts so that the images can be
 dropped into an OpenWrt image builder without renaming.
@@ -190,7 +190,7 @@ BL1/prefix and use ``preloader.bin`` as is.
     0x00000  BL1 from the blob set, padded/truncated to 0x800
     0x00800  BL2 FIP (a verbatim copy of preloader.bin)
 
-Built by ``tools/build_airoha/Makefile`` right after ``preloader.bin``:
+Built by ``tools/airoha_builder/Makefile`` right after ``preloader.bin``:
 
 .. code-block:: sh
 
@@ -215,7 +215,7 @@ without touching the primary boot chain.  Two build methods exist:
 
 **Shim method** (``CONFIG_AIROHA_CHAINLOADER_METHOD_SHIM``)
   The legacy Airoha method, packed from per-board sources in
-  ``tools/build_airoha/chainloader/<soc>_<board>/`` (``shim.bin``,
+  ``tools/airoha_builder/chainloader/<soc>_<board>/`` (``shim.bin``,
   ``control.dts``, ``chainloader.its``).  Outputs:
 
   * ``<board>-chainloader-prefix-shim.uImage`` -- LZMA-compressed shim in a
@@ -292,8 +292,8 @@ Tool                                              Purpose
 ``tools/airoha_extract_certificates.py``          splits certificates.bin into DER certificates
 ``tools/airoha_info_preloader.py``                prints BL2 version information
 ``tools/airoha_info_bl31.py``                     prints BL31 version information
-``tools/build_airoha/gen_build_info_log.py``      writes firmware_build_log.txt for the blobs
-``tools/build_airoha/update_bl2_flash_table.py``  patches the SPI-NAND flash table inside BL2
+``tools/airoha_builder/gen_build_info_log.py``      writes firmware_build_log.txt for the blobs
+``tools/airoha_builder/update_bl2_flash_table.py``  patches the SPI-NAND flash table inside BL2
 ================================================  ==================================================
 
 Note that ``u-boot.bin`` is compressed with the LZMA SDK encoder (``lzma -c``)
@@ -309,8 +309,8 @@ BL1, BL2 and BL31 come from one of three sources, selected by the
 ``CONFIG_AIROHA_BLOBS_SOURCE`` (default for the modern build)
   Build them from the ATF source tree.  ``airoha.sh`` compiles ``../atf-airoha``
   (override the location with ``ATF_DIR=<path>``) and stages the artifacts under
-  ``tools/build_airoha/source/<variant>/`` before
-  ``tools/build_airoha/Makefile`` packs the FIP, so the packaged bootloader
+  ``tools/airoha_builder/source/<variant>/`` before
+  ``tools/airoha_builder/Makefile`` packs the FIP, so the packaged bootloader
   always matches the source tree it was built from::
 
       SOC=an7581 BOARD=evb ./airoha.sh             # ATF + U-Boot + FIP
@@ -356,7 +356,7 @@ single run with ``BLOBS=source|opensource|legacy`` -- e.g. ``BLOBS=opensource``
 on a machine without the ATF tree.
 
 Every blob is structure-checked right before it is packed (``_validate_bl2`` /
-``_validate_bl31`` in ``tools/build_airoha/Makefile``); a corrupted or truncated
+``_validate_bl31`` in ``tools/airoha_builder/Makefile``); a corrupted or truncated
 image aborts the build instead of producing a broken FIP.
 
 Flash placement

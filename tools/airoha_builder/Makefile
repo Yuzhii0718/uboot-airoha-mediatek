@@ -52,7 +52,7 @@
 HOSTCC      ?= cc
 SOC          := $(subst ",,$(CONFIG_SYS_SOC))
 
-# Prebuilt blobs live under tools/build_airoha/{legacy,opensource}/<variant>_default/.
+# Prebuilt blobs live under tools/airoha_builder/{legacy,opensource}/<variant>_default/.
 # The variant defaults to the SoC (e.g. en7523 -> legacy/en7523_default) and can
 # be overridden per board via CONFIG_AIROHA_FIP_BLOBS_DIR (e.g. set it to
 # "en7562_fiberhome_sr1041f_default").  Strip quotes first so "" (empty string

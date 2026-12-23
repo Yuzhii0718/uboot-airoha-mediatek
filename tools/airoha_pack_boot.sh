@@ -9,7 +9,7 @@
 #   [0x00800] internal FIP (BL2 + LZMA BL31 + LZMA U-Boot, fiptool output)
 #   [0x80000] end of image (512 KiB, zero-padded)
 #
-# The FIP itself is produced by tools/build_airoha/Makefile via
+# The FIP itself is produced by tools/airoha_builder/Makefile via
 # `fiptool create --align 1024`; this script only performs the prefix + FIP
 # assembly.  It is the single pack tool for both legacy flavours: with BL1
 # (CONFIG_AIROHA_LEGACY_BL1=y) it writes bl1-bl2-bl31-uboot.bin, without it the

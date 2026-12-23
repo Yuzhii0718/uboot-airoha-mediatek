@@ -46,7 +46,7 @@ SOC=<en7523|an7563|an7581|an7583> BOARD=<board_name> ./airoha.sh
 # more help: ./airoha.sh --help
 ```
 
-> Due to historical reasons, this repository uses the `build_airoha` tool to build the Airoha FIP. The "legacy" binaries are sourced from the OEMs, while the open-source binaries originate from [atf-airoha](https://github.com/Yuzhii0718/atf-airoha).
+> Due to historical reasons, this repository uses the `airoha_builder` tool to build the Airoha FIP. The "legacy" binaries are sourced from the OEMs, while the open-source binaries originate from [atf-airoha](https://github.com/Yuzhii0718/atf-airoha).
 
 > [!IMPORTANT]
 > **Airoha builds need the legacy LZMA SDK encoder (`lzma`).**

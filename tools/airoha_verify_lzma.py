@@ -10,7 +10,7 @@ size") it aborts the boot of an otherwise perfectly fine image with
   ERROR:   BL2: Failure in post image load handling (1)
   ERROR:   Stored BL31 + U-Boot FIP failed (1)
 
-This tool is the final gate of tools/build_airoha: it checks the header, decodes
+This tool is the final gate of tools/airoha_builder: it checks the header, decodes
 the payload and, with --expect, compares the result byte for byte with the file
 the stream was made from.
 

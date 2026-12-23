@@ -53,7 +53,7 @@
 #
 fit-dtb.blob*
 fiptool
-# in-tree LZMA SDK encoder built from tools/lzma432 (tools/build_airoha)
+# in-tree LZMA SDK encoder built from tools/lzma432 (tools/airoha_builder)
 lzma-sdk
 /MLO*
 /SPL*

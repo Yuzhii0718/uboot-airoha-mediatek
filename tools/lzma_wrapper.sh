@@ -33,7 +33,7 @@
 #      "-z -c <file>" (SDK 9.x lzmp) and the classic form "e <in> <out>"
 #      (SDK 4.x LzmaAlone).
 #   2. the in-tree legacy encoder built from tools/lzma432 (SDK 4.32, see the
-#      lzma-sdk rule in tools/build_airoha/Makefile) - same SDK family as the
+#      lzma-sdk rule in tools/airoha_builder/Makefile) - same SDK family as the
 #      vendor blobs, no host package needed.
 #   3. xz with the LZMA-Alone container.
 #
@@ -53,7 +53,7 @@
 # Environment:
 #   LZMA_WRAPPER_BACKEND=auto|sdk|tree|xz  pick the encoder (default: auto)
 #   LZMA_SDK=<path>         force this binary as the SDK encoder
-#   LZMA_TREE_SDK=<path>    in-tree SDK encoder (default: <dir>/build_airoha/lzma-sdk)
+#   LZMA_TREE_SDK=<path>    in-tree SDK encoder (default: <dir>/airoha_builder/lzma-sdk)
 #   LZMA_WRAPPER_VERBOSE=1  report the chosen backend on stderr
 
 set -eu
@@ -68,7 +68,7 @@ note() {
 }
 
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
-tree_sdk=${LZMA_TREE_SDK:-$(dirname "$self")/build_airoha/lzma-sdk}
+tree_sdk=${LZMA_TREE_SDK:-$(dirname "$self")/airoha_builder/lzma-sdk}
 work=
 
 cleanup() {

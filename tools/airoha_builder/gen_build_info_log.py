@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 gen_build_info_log.py - Generate version and build-date changelog for BL2/BL31
-binaries found under the build_airoha directory.
+binaries found under the airoha_builder directory.
 
-The blobs are organized in two release groups (mirroring the build_airoha
-directory layout, see tools/build_airoha/Makefile):
+The blobs are organized in two release groups (mirroring the airoha_builder
+directory layout, see tools/airoha_builder/Makefile):
   legacy/      - SDK prebuilt BL2/BL31 binaries
   opensource/  - open-source BL2/BL31 binaries
 Each group holds per-SoC/variant subdirectories (e.g. an7581_default,
@@ -32,7 +32,7 @@ if TOOLS_DIR not in sys.path:
 import airoha_info_bl31 as bl31_tool
 import airoha_info_preloader as bl2_tool
 
-# Release groups under tools/build_airoha/
+# Release groups under tools/airoha_builder/
 RELEASE_GROUPS = ('legacy', 'opensource')
 GROUP_LABELS = {
     'legacy': 'Legacy (SDK)',
@@ -224,7 +224,7 @@ def extract_bl2_info(analyzed_info):
 # File scanning
 # ---------------------------------------------------------------------------
 
-def scan_binaries(build_airoha_dir):
+def scan_binaries(airoha_builder_dir):
     """Scan both release groups for bl2.bin and bl31.bin / bl31.lzma files.
 
     Returns a dict keyed by release group name ('legacy' / 'opensource'); each
@@ -234,7 +234,7 @@ def scan_binaries(build_airoha_dir):
     """
     result = {}
     for group in RELEASE_GROUPS:
-        group_dir = os.path.join(build_airoha_dir, group)
+        group_dir = os.path.join(airoha_builder_dir, group)
         bl2_files = sorted(glob.glob(os.path.join(group_dir, '**', 'bl2.bin'), recursive=True))
         # For BL31, prefer the uncompressed .bin; fall back to .lzma if no .bin exists
         bl31_candidates = {}
@@ -249,9 +249,9 @@ def scan_binaries(build_airoha_dir):
     return result
 
 
-def variant_of(filepath, build_airoha_dir):
+def variant_of(filepath, airoha_builder_dir):
     """Return the SoC/variant name (e.g. 'an7581_default') for a blob file."""
-    rel = os.path.relpath(filepath, build_airoha_dir)
+    rel = os.path.relpath(filepath, airoha_builder_dir)
     parts = rel.split(os.sep)
     if len(parts) >= 2 and parts[0] in RELEASE_GROUPS:
         return parts[1]
@@ -416,9 +416,9 @@ def format_size(n):
     return f"{n} bytes (0x{n:x})"
 
 
-def _bl2_row(r, build_airoha_dir):
+def _bl2_row(r, airoha_builder_dir):
     """Format one BL2 overview-table row; returns (variant, line)."""
-    variant = variant_of(r['filepath'], build_airoha_dir)
+    variant = variant_of(r['filepath'], airoha_builder_dir)
     status = r.get('status') or ('ERROR' if r.get('error') else 'N/A')
     if r.get('error'):
         return variant, f"  {variant:<26} {'ERROR':<14} {r['error'][:22]:<24} {'-':<22} {'-':<8} {'-':<20} {status:<8}"
@@ -437,9 +437,9 @@ def _bl2_row(r, build_airoha_dir):
     return variant, f"  {variant:<26} {version:<14} {build_date:<24} {dramc:<22} {mode:<8} {size:<20} {status:<8}"
 
 
-def _bl31_row(r, build_airoha_dir):
+def _bl31_row(r, airoha_builder_dir):
     """Format one BL31 overview-table row; returns (variant, line)."""
-    variant = variant_of(r['filepath'], build_airoha_dir)
+    variant = variant_of(r['filepath'], airoha_builder_dir)
     status = r.get('status') or ('ERROR' if r.get('error') else 'N/A')
     if r.get('error'):
         return variant, f"  {variant:<26} {'ERROR':<28} {r['error'][:22]:<24} {'-':<14} {'-':<24} {status:<8}"
@@ -461,7 +461,7 @@ def _bl31_row(r, build_airoha_dir):
     return variant, f"  {variant:<26} {version:<28} {build_date:<24} {fmt:<14} {size:<24} {status:<8}"
 
 
-def generate_log(scanned, build_airoha_dir):
+def generate_log(scanned, airoha_builder_dir):
     """Build the full log text.
 
     scanned is the dict returned by scan_binaries(): group name ->
@@ -474,7 +474,7 @@ def generate_log(scanned, build_airoha_dir):
     lines.append("  Airoha SoC BL2/BL31 Firmware Build Information Log")
     lines.append(BORDER)
     lines.append(f"  Generated:    {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    lines.append(f"  Scanned dir:  {os.path.relpath(build_airoha_dir, os.path.dirname(TOOLS_DIR))}")
+    lines.append(f"  Scanned dir:  {os.path.relpath(airoha_builder_dir, os.path.dirname(TOOLS_DIR))}")
     total_bl2 = sum(len(v[0]) for v in scanned.values())
     total_bl31 = sum(len(v[1]) for v in scanned.values())
     counts = ", ".join(f"{g}: {len(v[0])}/{len(v[1])}" for g, v in scanned.items())
@@ -497,7 +497,7 @@ def generate_log(scanned, build_airoha_dir):
         header = f"  {'Variant':<26} {'Version':<14} {'Build Date':<24} {'DRAMC Ver':<22} {'Mode':<8} {'File Size':<20} {'Status':<8}"
         lines.append(header)
         lines.append("  " + "-" * (len(header) - 2))
-        rows = [_bl2_row(r, build_airoha_dir) for r in bl2_results]
+        rows = [_bl2_row(r, airoha_builder_dir) for r in bl2_results]
         for _, line in sorted(rows):
             lines.append(line)
         lines.append("")
@@ -509,7 +509,7 @@ def generate_log(scanned, build_airoha_dir):
         header = f"  {'Variant':<26} {'Version':<28} {'Build Date':<24} {'Format':<14} {'File Size':<24} {'Status':<8}"
         lines.append(header)
         lines.append("  " + "-" * (len(header) - 2))
-        rows = [_bl31_row(r, build_airoha_dir) for r in bl31_results]
+        rows = [_bl31_row(r, airoha_builder_dir) for r in bl31_results]
         for _, line in sorted(rows):
             lines.append(line)
         lines.append("")
@@ -538,11 +538,11 @@ def generate_log(scanned, build_airoha_dir):
         bl2_by_var = {}
         bl31_by_var = {}
         for r in bl2_results:
-            var = variant_of(r['filepath'], build_airoha_dir)
+            var = variant_of(r['filepath'], airoha_builder_dir)
             all_variants.add(var)
             bl2_by_var.setdefault(var, []).append(r)
         for r in bl31_results:
-            var = variant_of(r['filepath'], build_airoha_dir)
+            var = variant_of(r['filepath'], airoha_builder_dir)
             all_variants.add(var)
             bl31_by_var.setdefault(var, []).append(r)
 
@@ -556,7 +556,7 @@ def generate_log(scanned, build_airoha_dir):
             if var in bl2_by_var:
                 for r in bl2_by_var[var]:
                     lines.append(f"  --- BL2: {os.path.basename(r['filepath'])} ---")
-                    lines.append(f"    File path:  {os.path.relpath(r['filepath'], build_airoha_dir)}")
+                    lines.append(f"    File path:  {os.path.relpath(r['filepath'], airoha_builder_dir)}")
                     if r.get('error'):
                         lines.append(f"    Error:      {r['error']}")
                     else:
@@ -599,7 +599,7 @@ def generate_log(scanned, build_airoha_dir):
             if var in bl31_by_var:
                 for r in bl31_by_var[var]:
                     lines.append(f"  --- BL31: {os.path.basename(r['filepath'])} ---")
-                    lines.append(f"    File path:  {os.path.relpath(r['filepath'], build_airoha_dir)}")
+                    lines.append(f"    File path:  {os.path.relpath(r['filepath'], airoha_builder_dir)}")
                     if r.get('error'):
                         lines.append(f"    Error:      {r['error']}")
                     else:
@@ -651,11 +651,11 @@ def generate_log(scanned, build_airoha_dir):
 # ---------------------------------------------------------------------------
 
 def main():
-    build_airoha_dir = os.path.dirname(os.path.abspath(__file__))
-    output_file = os.path.join(build_airoha_dir, 'firmware_build_log.txt')
+    airoha_builder_dir = os.path.dirname(os.path.abspath(__file__))
+    output_file = os.path.join(airoha_builder_dir, 'firmware_build_log.txt')
 
-    print(f"[*] Scanning directory: {build_airoha_dir}")
-    scanned = scan_binaries(build_airoha_dir)
+    print(f"[*] Scanning directory: {airoha_builder_dir}")
+    scanned = scan_binaries(airoha_builder_dir)
     for group in RELEASE_GROUPS:
         bl2_files, bl31_files = scanned.get(group, ([], []))
         print(f"[*] [{group}/] Found BL2 files: {len(bl2_files)}, BL31 files: {len(bl31_files)}")
@@ -668,7 +668,7 @@ def main():
         print(f"\n[*] [{group}/] Analyzing BL2 files...")
         bl2_results = []
         for f in bl2_files:
-            print(f"  - {os.path.relpath(f, build_airoha_dir)} ... ", end="", flush=True)
+            print(f"  - {os.path.relpath(f, airoha_builder_dir)} ... ", end="", flush=True)
             r = analyze_bl2_file(f)
             bl2_results.append(r)
             if r.get('error'):
@@ -680,7 +680,7 @@ def main():
         print(f"\n[*] [{group}/] Analyzing BL31 files...")
         bl31_results = []
         for f in bl31_files:
-            print(f"  - {os.path.relpath(f, build_airoha_dir)} ... ", end="", flush=True)
+            print(f"  - {os.path.relpath(f, airoha_builder_dir)} ... ", end="", flush=True)
             r = analyze_bl31_file(f)
             bl31_results.append(r)
             if r.get('error'):
@@ -698,7 +698,7 @@ def main():
 
     # Generate log
     print("\n[*] Generating log...")
-    log_content = generate_log(scanned_results, build_airoha_dir)
+    log_content = generate_log(scanned_results, airoha_builder_dir)
 
     with open(output_file, 'w', encoding='utf-8') as f:
         f.write(log_content)

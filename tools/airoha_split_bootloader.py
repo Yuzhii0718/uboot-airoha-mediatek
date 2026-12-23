@@ -22,7 +22,7 @@ Usage:
   python3 split_bootloader.py [mtd0-bootloader.img] [-o OUTPUT_DIR] [--ref-dir en7523]
 
 After splitting, the extracted BL2 and BL31 payloads are validated with the
-same checkers that gate the prebuilt binaries in tools/build_airoha/
+same checkers that gate the prebuilt binaries in tools/airoha_builder/
 (airoha_info_preloader.validate_bl2 / airoha_info_bl31.validate_bl31). When a
 check fails nothing is written to disk and the tool exits non-zero, so a bad
 image cannot silently end up in the build tree; pass --no-verify to skip the
@@ -321,7 +321,7 @@ def find_strings_with_keywords(
 TOOLS_DIR = Path(__file__).resolve().parent
 
 # Extracted component -> (sibling module, validator function). These are the
-# same checkers that gate the prebuilt binaries in tools/build_airoha/, so a
+# same checkers that gate the prebuilt binaries in tools/airoha_builder/, so a
 # freshly split image is held to the same standard as the released ones.
 VERIFY_TOOLS = (
     ("bl2", "airoha_info_preloader", "validate_bl2"),
@@ -880,7 +880,7 @@ class BootloaderParser:
         BL2 goes through tools/airoha_info_preloader.py:validate_bl2() and the
         BL31 LZMA blob through tools/airoha_info_bl31.py:validate_bl31(), i.e.
         exactly the functions that gate the prebuilt binaries in
-        tools/build_airoha/. Components that were not extracted are skipped.
+        tools/airoha_builder/. Components that were not extracted are skipped.
 
         Returns a list of (artifact name, ok, check lines).
         """
