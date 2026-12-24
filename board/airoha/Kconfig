@@ -405,10 +405,17 @@ config AIROHA_FAILSAFE_VALIDATE_BL2
 	    - size >= 0x4000,
 	    - FIP container: ToC magic 0xAA640001 and a BL2 payload entry
 	      fully contained in the image,
-	    - bare preloader (legacy bootext images): LZMA-layout deep
-	      check - stage-1 (BL21) region not blank and the no-final-XOR
-	      CRC32 stored in the last 4 bytes covers the whole image
-	      (ALWAYS performed, no separate CRC option).
+	    - LZMA-layout deep check on the BL2 payload itself (also for
+	      the tb-fw payload inside the FIP): the three compressed
+	      streams must be back-to-back and end at size - 4, the
+	      stage-1 (BL21) region must not be blank and the no-final-XOR
+	      CRC32 stored in the last 4 bytes must match (ALWAYS
+	      performed, no separate CRC option),
+	    - with CONFIG_AIROHA_PRELOADER_BL1 (EN7523) the flashed image
+	      is bl1-preloader.bin: 2 KiB BL1 + the same BL2 FIP at 0x800,
+	      so the BL1 region must not be blank, a bare preloader.bin is
+	      rejected and the preloader at 0x800 gets all the checks
+	      above.
 
 config AIROHA_FAILSAFE_VALIDATE_FIP
 	bool "Validate 'fip' images"
@@ -475,9 +482,9 @@ config AIROHA_FAILSAFE_VERIFY_WRITE
 	    u-boot      'u-boot' MTD partition,
 	    chainloader 'chainloader' MTD partition,
 	    bl2         read back from where the bootrom expects the
-	                preloader: the 'bl2' MTD partition (at the bootrom
-	                offset 0x800) or the fixed offset of the MMC user
-	                area of an eMMC / SD card.
+	                preloader: offset 0x800 of the 'bl2' MTD partition
+	                or the MMC user area, or 0x0 for EN7523's
+	                bl1-preloader.bin (EN7523 has no MMC).
 
 	  The GPT image is excluded: it is adjusted to the device size
 	  while it is written, so it does not match the upload, and the

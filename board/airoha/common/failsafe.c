@@ -21,7 +21,7 @@
  * Only the Airoha specific policy lives here:
  *   - the uploaded DRAM staging buffer and the RAM-boot fallback address,
  *   - the firmware-type → storage-target mapping and the BL2 write
- *     offset (0x800, or 0 when the image already carries the BL1 head),
+ *     offset (0x800 on Airoha, 0 only for EN7523's bl1-preloader.bin),
  *   - the BL2 banner extraction, which on Airoha has to locate the
  *     "tb-fw" payload inside the boot image FIP first.
  *
@@ -87,54 +87,32 @@ DECLARE_GLOBAL_DATA_PTR;
  */
 #define FAILSAFE_INITRAMFS_LOAD_FALLBACK	0x89400000
 
-/* Airoha BL2 (preloader) write offset.
+/* Airoha bootrom loads the preloader from offset 0x800 (2 KiB) of the
+ * "bl2" MTD partition, or - on MMC SoCs - from offset 0x800 of the MMC
+ * user area (Airoha has no "bl2" partition or boot0 hardware partition).
+ * "mtd erase bl2" leaves the leading bytes at 0xFF, so failsafe writes
+ * from 0x800 too.
  *
- * By default the Airoha bootrom expects the BL2 image 0x800 (2 KiB) into
- * the "bl2" MTD partition, with the leading bytes left at 0xFF.  The
- * default environment writes it exactly that way:
- *
- *     mw.b $loadaddr 0xff 0x800
- *     setexpr loadaddr_bl2 $loadaddr + 0x800
- *     tftpboot $loadaddr_bl2 $bootfile_bl2 && mtd write bl2 $loadaddr
- *
- * "mtd erase bl2" already leaves the partition at 0xFF, so the Web
- * failsafe only needs to start writing at this offset.
- *
- * With CONFIG_AIROHA_PRELOADER_BL1 the flashed artifact is
- * bl1-preloader.bin, which already carries the 2 KiB BL1 region in front
- * of the BL2 FIP.  Writing that image at 0x800 would push the FIP to
- * 0x1000, so it has to be written from offset 0 instead.
+ * EN7523 is the only SoC using bl1-preloader.bin, which already carries
+ * the 2 KiB BL1 region in front of the BL2 FIP: it is written from 0x0.
+ * EN7523 has no MMC, so the MMC offset is always FAILSAFE_BL2_OFFSET.
  */
+#define FAILSAFE_BL2_OFFSET		0x800
 #ifdef CONFIG_AIROHA_PRELOADER_BL1
 #define FAILSAFE_BL2_WRITE_OFFSET	0
 #else
-#define FAILSAFE_BL2_WRITE_OFFSET	0x800
+#define FAILSAFE_BL2_WRITE_OFFSET	FAILSAFE_BL2_OFFSET
 #endif
 
-/* The preloader offset on an MMC device.
- *
- * eMMC / SD cards have no "bl2" partition and the Airoha bootrom does not
- * use the boot0 hardware partition either (that layout belongs to the
- * MediaTek SoCs): it reads the preloader from the fixed address 0x800 of
- * the user area, the same offset as in the MTD partition.  The image
- * written with CONFIG_AIROHA_PRELOADER_BL1 carries its 2 KiB BL1 head, so
- * it goes to offset 0 there too.
+/* Offset of the internal FIP behind the 2 KiB BL1 / zero prefix in both
+ * the legacy 512 KiB boot image and bl1-preloader.bin (EN7523).
  */
-#ifdef CONFIG_AIROHA_PRELOADER_BL1
-#define FAILSAFE_MMC_BL2_OFFSET		0
-#else
-#define FAILSAFE_MMC_BL2_OFFSET		0x800
-#endif
+#define FAILSAFE_LEGACY_FIP_OFFSET	FAILSAFE_BL2_OFFSET
 
-/* Offset of the internal FIP in the legacy 512 KiB boot image: the 2 KiB
- * BL1 (or zero) prefix always precedes it (see tools/airoha_pack_boot.sh).
- */
-#define FAILSAFE_LEGACY_FIP_OFFSET	0x800
-
-/* FIP offsets probed for the BL2 "tb-fw" payload, in order: the split
- * preloader.bin keeps the FIP at 0, the legacy image at 0x800.  Only the
- * ARM banner reporting below uses them (see the CONFIG_ARM block near the
- * end of this file).
+/* FIP offsets probed for the BL2 "tb-fw" payload, in order: a bare
+ * preloader.bin keeps the FIP at 0, bl1-preloader.bin and the legacy
+ * 512 KiB image behind their 2 KiB prefix at 0x800.  Used by the ARM
+ * banner helpers in this file.
  */
 #if IS_ENABLED(CONFIG_ARM)
 static const size_t airoha_bl2_fip_offsets[] = {
@@ -200,7 +178,7 @@ static int airoha_bl2_capacity(size_t size)
 #if IS_ENABLED(CONFIG_MMC)
 	if (failsafe_mmc_present())
 		return failsafe_mmc_region_capacity(FAILSAFE_MMC_HWPART_USER,
-						    FAILSAFE_MMC_BL2_OFFSET,
+						    FAILSAFE_BL2_OFFSET,
 						    size);
 #endif
 
@@ -236,7 +214,7 @@ static int airoha_write_bl2(const void *data, size_t size)
 #if IS_ENABLED(CONFIG_MMC)
 	if (failsafe_mmc_present())
 		return failsafe_mmc_write_region(FAILSAFE_MMC_HWPART_USER,
-						 FAILSAFE_MMC_BL2_OFFSET,
+						 FAILSAFE_BL2_OFFSET,
 						 data, size);
 #endif
 
@@ -264,7 +242,7 @@ static int airoha_read_bl2(void *buf, size_t max_len, size_t *read_len)
 #if IS_ENABLED(CONFIG_MMC)
 	if (failsafe_mmc_present())
 		return failsafe_mmc_read_region(FAILSAFE_MMC_HWPART_USER,
-						FAILSAFE_MMC_BL2_OFFSET, buf,
+						FAILSAFE_BL2_OFFSET, buf,
 						max_len, read_len);
 #endif
 

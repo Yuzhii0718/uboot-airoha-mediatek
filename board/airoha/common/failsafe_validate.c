@@ -30,8 +30,14 @@
  *     same offset as in the image with BL1, so both flavours are validated
  *     as a FIP ToC @0x800.
  *   - FIP mode: BL2 lives in its own partition / image (preloader.bin),
- *     so CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2 always includes the deep
- *     LZMA-layout + trailing CRC32 check for bare preloaders.
+ *     so CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2 validates the FIP ToC and
+ *     then deep-checks the BL2 payload itself (LZMA layout, non-blank
+ *     stage-1 BL21 region, trailing CRC32).  With
+ *     CONFIG_AIROHA_PRELOADER_BL1 (EN7523 only) the flashed image is
+ *     bl1-preloader.bin: 2 KiB BL1 + the very same BL2 FIP at 0x800,
+ *     so the BL1 region must not be blank, a bare preloader.bin is
+ *     rejected and the preloader at 0x800 goes through the exact same
+ *     FIP + BL2 payload checks.
  *   - MIPS (EcoNet): no FIP is involved.  The 'u-boot' storage holds the
  *     whole bootloader image ([TCBoot loader][ECNT descriptor][u-boot.bin
  *     payload]), from which the shared helper extracts the U-Boot, checks
@@ -69,26 +75,26 @@
  */
 #if IS_ENABLED(CONFIG_AIROHA_FAILSAFE_VALIDATE)
 
-/* 'u-boot' layout: the internal FIP ToC is at 0x800 in both variants -
- * with BL1 (BL1 @0x0, FIP @0x800, env @0x7c000) and without BL1 (2 KiB
- * zero prefix, FIP @0x800).  See tools/airoha_pack_boot.sh. */
-#define AIROHA_FAILSAFE_LEGACY_FIP_OFF		0x800
+/* Airoha boot images put the FIP at 0x800 behind the 2 KiB BL1 / zero
+ * prefix: the legacy 'u-boot' image and bl1-preloader.bin (EN7523 only). */
+#define AIROHA_FAILSAFE_FIP_OFF		0x800
 
-/* 'bl2' (preloader) LZMA layout (AN7563/AN7581/AN7583):
+/* 'bl2' (raw preloader payload) LZMA layout:
  *
- *   [stage-1 BL21 @0x0] [opt header @0x3800] [BL22 LZMA @0x3820]
- *   [BL23 LZMA] [flash-table LZMA] [CRC32 @ size-4]
+ *   [stage-1 BL21 @0x0] [opt header @0x3800, 8 or 9 u32]
+ *   [BL22 LZMA @0x3820 / 0x3824] [BL23 LZMA] [flash-table LZMA]
+ *   [CRC32 @ size-4]
  *
  * The optimization header (little-endian) holds the BL22/BL23/flash-table
  * compressed sizes in fields 0-2; all segments are back-to-back.  The
  * trailing CRC32 is the raw accumulator without the final one's
- * complement ("no final XOR" format).  Struct-layout boards (EN7523
- * family) embed the flash table at build time and have no opt header or
- * trailing CRC, so they are skipped automatically.
+ * complement ("no final XOR" format).  Struct-layout BL2 images have no
+ * opt header or trailing CRC and skip the deep check automatically.
  */
 #define AIROHA_FAILSAFE_BL2_MIN_SIZE		0x4000
 #define AIROHA_FAILSAFE_BL2_OPT_HDR_OFF		0x3800
 #define AIROHA_FAILSAFE_BL2_LZMA_DEF_OFF	0x3820
+#define AIROHA_FAILSAFE_BL2_LZMA_ALT_OFF	0x3824
 
 /* ------------------------------------------------------------------ */
 /*  Per-type image validators                                          */
@@ -96,19 +102,22 @@
 
 #if defined(CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2)
 /*
- * Detect the AN7xxx LZMA BL2 layout from the optimization header: the
- * three compressed sizes (BL22, BL23, flash table) must be back-to-back
- * and end exactly at size - 4 (the trailing CRC32 slot).  On success the
- * stored CRC is returned in *crc.  Returns false for struct-layout BL2
- * images (EN7523 family), which have no opt header / trailing CRC.
+ * Detect the LZMA BL2 layout from the optimization header: the three
+ * compressed sizes (BL22, BL23, flash table) must be back-to-back and
+ * end exactly at size - 4 (the trailing CRC32 slot).  Both 8-u32
+ * (LZMA @0x3820) and 9-u32 (LZMA @0x3824) headers are accepted, with
+ * the LZMA property/dictionary bytes disambiguating them.  On success
+ * the stored CRC is returned in *crc.  Returns false for struct-layout
+ * BL2 images, which have no opt header / trailing CRC.
  */
 static bool bl2_lzma_layout_ok(const u8 *data, size_t size, u32 *crc)
 {
 	const u8 *h = data + AIROHA_FAILSAFE_BL2_OPT_HDR_OFF;
+	size_t lzma_off;
 	u32 bl22, bl23, ft;
 	u64 end;
 
-	if (size < AIROHA_FAILSAFE_BL2_OPT_HDR_OFF + 0x24 + 4)
+	if (size < AIROHA_FAILSAFE_BL2_LZMA_ALT_OFF + 13)
 		return false;
 
 	bl22 = get_unaligned_le32(h + 0);
@@ -121,12 +130,49 @@ static bool bl2_lzma_layout_ok(const u8 *data, size_t size, u32 *crc)
 	    ft <= 0x100 || ft >= 0x20000)
 		return false;
 
-	end = (u64)AIROHA_FAILSAFE_BL2_LZMA_DEF_OFF + bl22 + bl23 + ft;
+	lzma_off = AIROHA_FAILSAFE_BL2_LZMA_DEF_OFF;
+	if (data[lzma_off] > 0xE0 ||
+	    get_unaligned_le32(data + lzma_off + 1) > 0x800000)
+		lzma_off = AIROHA_FAILSAFE_BL2_LZMA_ALT_OFF;
+	if (data[lzma_off] > 0xE0 ||
+	    get_unaligned_le32(data + lzma_off + 1) > 0x800000)
+		return false;
+
+	end = (u64)lzma_off + bl22 + bl23 + ft;
 	if (end != size - 4)
 		return false;
 
 	*crc = get_unaligned_le32(data + size - 4);
 	return true;
+}
+
+/* Deep-check the raw BL2 payload: layout plus contents (stage-1 BL21
+ * region not blank and trailing no-final-XOR CRC32 over the payload). */
+static int bl2_payload_validate(const u8 *bl2, size_t size)
+{
+	u32 stored, calc;
+	size_t i, nz = 0;
+
+	if (!bl2_lzma_layout_ok(bl2, size, &stored))
+		return 0;
+
+	/* stage-1 (BL21) region must not be blank. */
+	for (i = 0; i < AIROHA_FAILSAFE_BL2_OPT_HDR_OFF; i++)
+		if (bl2[i] != 0x00 && bl2[i] != 0xFF)
+			nz++;
+	if (nz < AIROHA_FAILSAFE_BL2_OPT_HDR_OFF / 8)
+		return failsafe_error(-EINVAL, "'bl2' stage-1 (BL21) "
+				      "region blank");
+
+	/* Airoha stores the raw CRC accumulator without the final one's
+	 * complement that crc32() adds, so XOR it back out for comparison. */
+	calc = crc32(0, bl2, size - 4) ^ 0xFFFFFFFF;
+	if (calc != stored)
+		return failsafe_error(-EINVAL, "'bl2' CRC32 mismatch "
+				      "(stored 0x%08x, calc 0x%08x)",
+				      stored, calc);
+
+	return 0;
 }
 #endif /* CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2 */
 
@@ -147,7 +193,7 @@ static int failsafe_validate_uboot(const void *data, size_t size)
 	 * MTD partition capacity check in failsafe_validate_image().
 	 */
 	ret = failsafe_fip_validate(data, size,
-				    AIROHA_FAILSAFE_LEGACY_FIP_OFF,
+				    AIROHA_FAILSAFE_FIP_OFF,
 				    NULL, "u-boot");
 	if (ret)
 		return ret;
@@ -155,7 +201,7 @@ static int failsafe_validate_uboot(const void *data, size_t size)
 	/* The image ships the whole boot chain, so the U-Boot inside it
 	 * must be built for this board (env 'failsafe_strict_model'). */
 	return failsafe_fip_check_model(data, size,
-					AIROHA_FAILSAFE_LEGACY_FIP_OFF,
+					AIROHA_FAILSAFE_FIP_OFF,
 					"u-boot");
 #else
 	/* MIPS (EcoNet): no FIP.  The 'u-boot' storage holds the whole
@@ -171,72 +217,102 @@ static int failsafe_validate_uboot(const void *data, size_t size)
 #endif /* CONFIG_AIROHA_FAILSAFE_VALIDATE_UBOOT */
 
 #if defined(CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2)
-static int failsafe_validate_bl2(const void *data, size_t size)
+/*
+ * Validate the preloader at data + fip_off: a FIP container wrapping the
+ * raw BL2 payload (preloader.bin / bl1-preloader.bin), or a bare preloader
+ * (legacy bootext images).  Both paths run the same deep BL2 payload check
+ * (bl2_payload_validate()): LZMA layout plus contents.
+ */
+static int failsafe_validate_bl2_payload(const void *data, size_t size,
+					 size_t fip_off)
 {
+	const u8 *base = data;
+	const u8 *bl2;
+	size_t avail, bl2_size;
 	u32 magic;
+	int ret;
 
-	if (size < AIROHA_FAILSAFE_BL2_MIN_SIZE) {
+	avail = size > fip_off ? size - fip_off : 0;
+	if (avail < AIROHA_FAILSAFE_BL2_MIN_SIZE) {
 		return failsafe_error(-EINVAL, "'bl2' image too small "
-			"(%zu < 0x%zx)", size,
-			(size_t)AIROHA_FAILSAFE_BL2_MIN_SIZE);
+				      "(%zu < 0x%zx)", avail,
+				      (size_t)AIROHA_FAILSAFE_BL2_MIN_SIZE);
 	}
 
-	/* preloader.bin: FIP container wrapping the raw preloader
-	 * ($(FIPTOOL) create --tb-fw bl2.bin preloader.bin).  Validate the
-	 * ToC and that the BL2 payload lies inside the image.
-	 */
-	if (failsafe_fip_check(data, size, 0))
-		return failsafe_fip_validate(data, size, 0,
-					     failsafe_fip_uuid_tb_fw, "bl2");
+	if (failsafe_fip_check(data, size, fip_off)) {
+		ret = failsafe_fip_validate(data, size, fip_off,
+					    failsafe_fip_uuid_tb_fw, "bl2");
+		if (ret)
+			return ret;
 
-	magic = get_unaligned_le32(data);
+		ret = failsafe_fip_find(data, size, fip_off,
+					failsafe_fip_uuid_tb_fw,
+					&bl2, &bl2_size, NULL);
+		if (ret)
+			return failsafe_error(-EINVAL,
+				"'bl2' FIP has no readable BL2 payload");
+		if (bl2_size < AIROHA_FAILSAFE_BL2_MIN_SIZE) {
+			return failsafe_error(-EINVAL,
+				"'bl2' payload too small (%zu < 0x%zx)",
+				bl2_size,
+				(size_t)AIROHA_FAILSAFE_BL2_MIN_SIZE);
+		}
+
+		return bl2_payload_validate(bl2, bl2_size);
+	}
+
+	magic = get_unaligned_le32(base + fip_off);
 
 	/* A corrupted preloader.bin with a bad header magic still carries
 	 * the BL2 ToC entry at offset 16; a genuine bare preloader would
 	 * never match the 128-bit UUID there by chance. */
-	if (size >= FAILSAFE_FIP_HEADER_SIZE +
-		   FAILSAFE_FIP_TOC_ENTRY_SIZE &&
-	    !memcmp((const u8 *)data + FAILSAFE_FIP_HEADER_SIZE,
+	if (avail >= FAILSAFE_FIP_HEADER_SIZE +
+		     FAILSAFE_FIP_TOC_ENTRY_SIZE &&
+	    !memcmp(base + fip_off + FAILSAFE_FIP_HEADER_SIZE,
 		    failsafe_fip_uuid_tb_fw, 16)) {
 		return failsafe_error(-EINVAL,
 			"'bl2' image looks like a FIP with "
-			"a bad header (BL2 ToC entry present, magic 0x%08x)",
-			magic);
+			"a bad header (BL2 ToC entry present, "
+			"magic 0x%08x)", magic);
 	}
 
-	{
-		/* Bare preloader (legacy bootext images): LZMA layout
-		 * deep check (AN7563/AN7581/AN7583).  Always performed
-		 * when BL2 validation is enabled (FIP mode). */
-		const u8 *s1 = data;
-		u32 stored, calc;
-		size_t i, nz = 0;
+	/* Bare preloader (legacy bootext images). */
+	return bl2_payload_validate(base + fip_off, avail);
+}
 
-		if (bl2_lzma_layout_ok(data, size, &stored)) {
-			/* stage-1 (BL21) region must not be blank. */
-			for (i = 0; i < AIROHA_FAILSAFE_BL2_OPT_HDR_OFF; i++)
-				if (s1[i] != 0x00 && s1[i] != 0xFF)
-					nz++;
-			if (nz < AIROHA_FAILSAFE_BL2_OPT_HDR_OFF / 8) {
-				return failsafe_error(-EINVAL, "'bl2' stage-1 "
-					"(BL21) region blank");
-			}
+static int failsafe_validate_bl2(const void *data, size_t size)
+{
+#if defined(CONFIG_AIROHA_PRELOADER_BL1)
+	const u8 *bl1 = data;
+	size_t i, nz = 0;
 
-			/* Airoha stores the raw CRC accumulator without the
-			 * final one's complement that crc32() adds, so XOR
-			 * it back out for comparison. */
-			calc = crc32(0, data, size - 4) ^ 0xFFFFFFFF;
-			if (calc != stored) {
-				return failsafe_error(-EINVAL, "'bl2' CRC32 "
-					"mismatch (stored 0x%08x, calc "
-					"0x%08x)", stored, calc);
-			}
-		}
-		/* Struct layout (EN7523 family): no opt header / trailing
-		 * CRC; the size checks above are the only gate. */
+	/* bl1-preloader.bin (EN7523): 2 KiB BL1 + BL2 FIP @0x800.
+	 * A bare preloader.bin (FIP @0x0) is the wrong artifact here. */
+	if (failsafe_fip_check(data, size, 0)) {
+		return failsafe_error(-EINVAL,
+			"'bl2' image is a bare FIP (preloader.bin); "
+			"'bl1-preloader.bin' with the 2 KiB BL1 "
+			"prefix is required");
 	}
 
-	return 0;
+	if (size < AIROHA_FAILSAFE_FIP_OFF) {
+		return failsafe_error(-EINVAL, "'bl2' image too small "
+				      "(%zu < 0x%x)", size,
+				      AIROHA_FAILSAFE_FIP_OFF);
+	}
+
+	/* BL1 region must not be blank (real BL1 or NOP fill). */
+	for (i = 0; i < AIROHA_FAILSAFE_FIP_OFF; i++)
+		if (bl1[i] != 0x00 && bl1[i] != 0xFF)
+			nz++;
+	if (nz < AIROHA_FAILSAFE_FIP_OFF / 8)
+		return failsafe_error(-EINVAL, "'bl2' BL1 region blank");
+
+	return failsafe_validate_bl2_payload(data, size,
+					     AIROHA_FAILSAFE_FIP_OFF);
+#else
+	return failsafe_validate_bl2_payload(data, size, 0);
+#endif /* CONFIG_AIROHA_PRELOADER_BL1 */
 }
 #endif /* CONFIG_AIROHA_FAILSAFE_VALIDATE_BL2 */
 
