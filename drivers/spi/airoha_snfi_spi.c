@@ -144,6 +144,8 @@
 #define REG_SPI_NFI_STA				0x0060
 #define REG_SPI_NFI_FIFOSTA			0x0064
 #define REG_SPI_NFI_STRADDR			0x0080
+#define REG_SPI_NFI_STRADDR_2			0x0088
+#define SPI_NFI_STRADDR_2_ADDR_HI		GENMASK(3, 0)
 #define REG_SPI_NFI_FDM0L			0x00a0
 #define REG_SPI_NFI_FDM0M			0x00a4
 #define REG_SPI_NFI_FDM7L			0x00d8
@@ -259,6 +261,7 @@ struct airoha_snand_soc_data {
 	bool has_boot_trp;
 	bool double_cs;
 	u8 manual_dummy;
+	u8 dma_addr_bits;
 };
 
 struct airoha_snand_priv {
@@ -280,6 +283,18 @@ static void airoha_snand_update_bits(void __iomem *base, u32 reg,
 	val &= ~mask;
 	val |= value & mask;
 	writel(val, base + reg);
+}
+
+static void airoha_snand_set_dma_addr(struct airoha_snand_priv *priv,
+				      dma_addr_t dma_addr)
+{
+	NFI_WRITE(priv, REG_SPI_NFI_STRADDR, lower_32_bits(dma_addr));
+	if (priv->soc->dma_addr_bits <= 32)
+		return;
+
+	NFI_WRITE(priv, REG_SPI_NFI_STRADDR_2,
+		  FIELD_PREP(SPI_NFI_STRADDR_2_ADDR_HI,
+			     upper_32_bits(dma_addr)));
 }
 
 static const char *airoha_snand_bootstrap_name(enum airoha_snand_bootstrap type)
@@ -920,7 +935,7 @@ static ssize_t airoha_snand_dirmap_read(struct spi_mem_dirmap_desc *desc,
 				  DMA_FROM_DEVICE);
 
 	/* set dma addr */
-	NFI_WRITE(priv, REG_SPI_NFI_STRADDR, dma_addr);
+	airoha_snand_set_dma_addr(priv, dma_addr);
 
 	/*
 	 * Setup transfer length
@@ -1064,7 +1079,7 @@ static ssize_t airoha_snand_dirmap_write(struct spi_mem_dirmap_desc *desc,
 				  DMA_TO_DEVICE);
 
 	/* set dma addr */
-	NFI_WRITE(priv, REG_SPI_NFI_STRADDR, dma_addr);
+	airoha_snand_set_dma_addr(priv, dma_addr);
 
 	/*
 	 * Setup transfer length
@@ -1355,6 +1370,15 @@ static const struct airoha_snand_soc_data en7523_spi_data = {
 	.has_nfi = true,
 	.has_nfi2spi = true,
 	.has_boot_trp = true,
+	.dma_addr_bits = 32,
+};
+
+/* AN7589 extends the NFI DMA address to 36 bits via REG_SPI_NFI_STRADDR_2. */
+static const struct airoha_snand_soc_data an7589_spi_data = {
+	.has_nfi = true,
+	.has_nfi2spi = true,
+	.has_boot_trp = true,
+	.dma_addr_bits = 36,
 };
 
 static const struct airoha_snand_soc_data airoha_snor_spi_data = {
@@ -1365,6 +1389,7 @@ static const struct udevice_id airoha_snand_ids[] = {
 	{ .compatible = "econet,en751221-spi", .data = (ulong)&en751221_spi_data },
 	{ .compatible = "econet,en75xx-spi", .data = (ulong)&en7523_spi_data },
 	{ .compatible = "airoha,en7523-snand", .data = (ulong)&en7523_spi_data },
+	{ .compatible = "airoha,an7589-snand", .data = (ulong)&an7589_spi_data },
 	{ .compatible = "airoha,en7581-snand", .data = (ulong)&en7523_spi_data },
 	{ .compatible = "airoha,airoha-snor", .data = (ulong)&airoha_snor_spi_data },
 	{ }
