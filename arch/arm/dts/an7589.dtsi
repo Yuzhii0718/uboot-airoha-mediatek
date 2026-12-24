@@ -260,6 +260,13 @@
 
 				interrupt-controller;
 				#interrupt-cells = <2>;
+
+				mmc_pins: mmc-pins {
+					mux {
+						function = "emmc";
+						groups = "emmc";
+					};
+				};
 			};
 		};
 
@@ -297,6 +304,28 @@
 			clock-frequency = <100000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
+
+			status = "disabled";
+		};
+
+		mmc0: mmc@1fa0e000 {
+			compatible = "airoha,an7589-mmc", "mediatek,mt7986-mmc";
+			reg = <0x0 0x1fa0e000 0x0 0x1000>,
+			      <0x0 0x1fa0c000 0x0 0x60>;
+			interrupts = <GIC_SPI 226 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&scuclk EN7581_CLK_EMMC>, <&clk25m>;
+			clock-names = "source", "hclk";
+			resets = <&scuclk AN7589_EMMC_RST>;
+			reset-names = "hrst";
+			bus-width = <8>;
+			max-frequency = <200000000>;
+			cap-mmc-highspeed;
+			mmc-hs200-1_8v;
+			mmc-hs400-1_8v;
+			mmc-hs400-enhanced-strobe;
+			hs400-ds-delay = <0x14014>;
+			disable-wp;
+			non-removable;
 
 			status = "disabled";
 		};
