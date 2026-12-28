@@ -64,6 +64,12 @@ def find_strings(data, patterns, min_len=4):
     return results
 
 
+def is_dramc_version(s):
+    """Return whether a string identifies the DRAMC version."""
+    upper = s.upper()
+    return 'DRAMC' in upper and ('V' in upper or 'OPENSOURCE' in upper)
+
+
 # ---------------------------------------------------------------------------
 # LZMA decompression
 # ---------------------------------------------------------------------------
@@ -208,7 +214,7 @@ def analyze_struct(data, filename):
         r'\[Dramc\]', r'PCDDR', r'DDR\d+', r'Not support this DDR',
         r'dram r/w error', r'MPLL', r'bus2dram',
         r'Package ID', r'Unknow',
-        r'DDR\d+\s+reserved', r'DRAMC\s+OPENSOURCE',
+        r'DDR\d+\s+reserved', r'(?i:DRAMC\s+OPENSOURCE)',
     ]
     results['dram_strings'] = find_strings(data, dram_pats)
 
@@ -270,7 +276,7 @@ def analyze_lzma(data, filename, opt_hdr):
             r'\[Dramc\]', r'PCDDR', r'DDR\d+', r'Not support this DDR',
             r'dram r/w error', r'MPLL', r'bus2dram',
             r'Package ID', r'Unknow', r'DDR\d+\s+reserved',
-            r'SSC MPLL', r'data_rate', r'DRAMC\s+OPENSOURCE',
+            r'SSC MPLL', r'data_rate', r'(?i:DRAMC\s+OPENSOURCE)',
         ]
         results['dram_strings'] = find_strings(bl22_dec, dram_pats)
     else:
@@ -648,7 +654,7 @@ def print_dram_info(info):
     other_ddr = []
 
     for _, s in dram_strs:
-        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
+        if is_dramc_version(s):
             dramc_ver.append(s)
         elif 'dram_type' in s:
             dram_type.append(s)
@@ -818,7 +824,7 @@ def print_summary(info):
     ddr_pll_strs = []
 
     for _, s in dram_strs:
-        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
+        if is_dramc_version(s):
             if dramc_ver is None:
                 dramc_ver = s
         elif 'dram_type' in s:

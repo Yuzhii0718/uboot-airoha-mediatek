@@ -201,7 +201,7 @@ def extract_bl2_info(analyzed_info):
     dramc_ver = None
     dram_type_strs = []
     for _, s in dram_strs:
-        if 'DRAMC' in s and ('V' in s or 'OPENSOURCE' in s):
+        if bl2_tool.is_dramc_version(s):
             if dramc_ver is None:
                 dramc_ver = s
         elif 'dram_type' in s:
