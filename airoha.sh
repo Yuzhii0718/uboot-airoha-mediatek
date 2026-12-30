@@ -601,9 +601,9 @@ build_atf_source() {
 	}
 
 	local src="${ATF_DIR}/output/${ATF_SOC}"
-	local bl2="${src}/${ATF_SOC}-bl2.bin"
-	local bl31="${src}/${ATF_SOC}-bl31.lzma"
-	local bl1="${src}/${ATF_SOC}-bl1.bin"
+	local bl2="${src}/bl2.bin"
+	local bl31="${src}/bl31.lzma"
+	local bl1="${src}/bl1.bin"
 
 	[ -f "${bl2}" ]  || { error "ATF did not generate BL2:  ${bl2}";  exit 1; }
 	[ -f "${bl31}" ] || { error "ATF did not generate BL31: ${bl31}"; exit 1; }
