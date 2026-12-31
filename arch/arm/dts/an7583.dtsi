@@ -391,7 +391,7 @@
 		 * below: mutually exclusive, only one of the two may be
 		 * enabled per board.
 		 */
-		spi_nor: spi_nor@1fa10000 {
+		spi_nor: spi-nor@1fa10000 {
 			compatible = "airoha,airoha-snor";
 			reg = <0x0 0x1fa10000 0x0 0x140>,
 			      <0x0 0x1fa11000 0x0 0x160>;

@@ -1098,7 +1098,9 @@ static void check_spi_bus_bridge(struct check *c, struct dt_info *dti, struct no
 {
 	int spi_addr_cells = 1;
 
-	if (strprefixeq(node->name, node->basenamelen, "spi")) {
+	/* SPI-NOR and SPI-NAND nodes can share one physical controller address. */
+	if (strprefixeq(node->name, node->basenamelen, "spi") ||
+	    strprefixeq(node->name, node->basenamelen, "spi-nor")) {
 		node->bus = &spi_bus;
 	} else {
 		/* Try to detect SPI buses which don't have proper node name */
